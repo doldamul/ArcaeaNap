@@ -1,5 +1,5 @@
 """Settings 탭 핸들러: 설정 관리, 계정 연동, 시트 관리, Song DB 업데이트, 프로필."""
-from utils.configuration import config, resolve_cache_path
+from utils.configuration import config, resolve_cache_path, GRID_CARD_WIDTH_MIN, GRID_CARD_WIDTH_MAX
 import os
 import threading
 import webbrowser
@@ -29,6 +29,10 @@ class SettingsHandler(QObject):
     cachePathApplied = pyqtSignal()
     analyzeModeChanged = pyqtSignal(bool, arguments=['enabled'])
     bestPotentialMarkChanged = pyqtSignal()
+    gridScoreDisplayOptionChanged = pyqtSignal(str, arguments=['option'])
+    gridScoreDisplayModeChanged = pyqtSignal(str, arguments=['mode'])
+    gridPmDetailEnabledChanged = pyqtSignal(bool, arguments=['enabled'])
+    gridCardWidthChanged = pyqtSignal(float, arguments=['width'])
     packClassificationModeChanged = pyqtSignal(str, arguments=['mode'])
     excludedPacksChanged = pyqtSignal(list, arguments=['packs'])
     # Migration signals
@@ -414,6 +418,86 @@ class SettingsHandler(QObject):
             return
         config['statistics']['best_potential_mark'] = value
         self.bestPotentialMarkChanged.emit()
+
+    @pyqtSlot(result=str)
+    def getGridScoreDisplayMode(self) -> str:
+        return config['statistics']['grid_score_display_mode']
+
+    @pyqtSlot(str)
+    def setGridScoreDisplayMode(self, mode: str):
+        normalized = str(mode or '').strip().lower()
+        if normalized not in ('standard', 'percent'):
+            return
+        if normalized == config['statistics']['grid_score_display_mode']:
+            return
+        config['statistics']['grid_score_display_mode'] = normalized
+        self.gridScoreDisplayModeChanged.emit(normalized)
+        self.settingsChanged.emit()
+
+    @pyqtSlot(result=bool)
+    def getGridPmDetailEnabled(self) -> bool:
+        return bool(config['statistics']['grid_pm_detail_enabled'])
+
+    @pyqtSlot(bool)
+    def setGridPmDetailEnabled(self, enabled: bool):
+        val = bool(enabled)
+        if val == bool(config['statistics']['grid_pm_detail_enabled']):
+            return
+        config['statistics']['grid_pm_detail_enabled'] = val
+        self.gridPmDetailEnabledChanged.emit(val)
+        self.settingsChanged.emit()
+
+    @pyqtSlot(result=str)
+    def getGridScoreDisplayOption(self) -> str:
+        mode = self.getGridScoreDisplayMode()
+        pm_detail = self.getGridPmDetailEnabled()
+        if mode == 'percent':
+            return 'percent_pm' if pm_detail else 'percent'
+        return 'score'
+
+    @pyqtSlot(str)
+    def setGridScoreDisplayOption(self, option: str):
+        normalized = str(option or '').strip().lower()
+        if normalized == 'score':
+            new_mode = 'standard'
+            new_pm = bool(config['statistics']['grid_pm_detail_enabled'])
+        elif normalized == 'percent':
+            new_mode = 'percent'
+            new_pm = False
+        elif normalized == 'percent_pm':
+            new_mode = 'percent'
+            new_pm = True
+        else:
+            return
+        old_mode = config['statistics']['grid_score_display_mode']
+        old_pm = bool(config['statistics']['grid_pm_detail_enabled'])
+        if new_mode == old_mode and new_pm == old_pm:
+            return
+        if new_mode != old_mode:
+            config['statistics']['grid_score_display_mode'] = new_mode
+        if new_pm != old_pm:
+            config['statistics']['grid_pm_detail_enabled'] = new_pm
+        self.gridScoreDisplayOptionChanged.emit(normalized)
+        self.settingsChanged.emit()
+
+    @pyqtSlot(result=float)
+    def getGridCardWidth(self) -> float:
+        return float(config['statistics']['grid_card_width'])
+
+    @pyqtSlot(float)
+    def setGridCardWidth(self, width: float):
+        try:
+            val = round(float(width), 2)
+        except (TypeError, ValueError):
+            return
+        if val != val:
+            return
+        val = max(GRID_CARD_WIDTH_MIN, min(GRID_CARD_WIDTH_MAX, val))
+        if abs(val - self.getGridCardWidth()) < 0.005:
+            return
+        config['statistics']['grid_card_width'] = val
+        self.gridCardWidthChanged.emit(val)
+        self.settingsChanged.emit()
 
     @pyqtSlot(result=bool)
     def isUpdatingSongDatabase(self):

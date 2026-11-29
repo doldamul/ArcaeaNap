@@ -1,1 +1,3 @@
 singleton Theme 1.0 Theme.qml
+GridSyncedFlickable 1.0 GridSyncedFlickable.qml
+PackTopRecordsCard 1.0 PackTopRecordsCard.qml

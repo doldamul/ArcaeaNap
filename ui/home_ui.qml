@@ -100,11 +100,70 @@ Item {
         }
     }
     
+    property bool _initialStatsHydrated: false
+    property var _pendingTop10Items: []
+    property int _pendingTop10Index: 0
+
     function updateTop10() {
+        top10PumpTimer.stop()
+        _pendingTop10Items = []
+        _pendingTop10Index = 0
         var top10 = statsHandler.getMostPlayed()
         songModel.clear()
         for (var i = 0; i < top10.length; i++) {
             songModel.append(top10[i])
+        }
+    }
+
+    Timer {
+        id: top10PumpTimer
+        interval: 8
+        repeat: true
+        onTriggered: {
+            if (homeRoot._pendingTop10Index >= homeRoot._pendingTop10Items.length) {
+                top10PumpTimer.stop()
+                homeRoot._pendingTop10Items = []
+                homeRoot._pendingTop10Index = 0
+                return
+            }
+            var step = (homeRoot._pendingTop10Index < 3) ? 1 : 4
+            var end = Math.min(homeRoot._pendingTop10Index + step, homeRoot._pendingTop10Items.length)
+            for (var i = homeRoot._pendingTop10Index; i < end; i++) {
+                songModel.append(homeRoot._pendingTop10Items[i])
+            }
+            homeRoot._pendingTop10Index = end
+            if (homeRoot._pendingTop10Index >= homeRoot._pendingTop10Items.length) {
+                top10PumpTimer.stop()
+                homeRoot._pendingTop10Items = []
+                homeRoot._pendingTop10Index = 0
+            }
+        }
+    }
+
+    function _hydrateInitialHomeStats() {
+        if (_initialStatsHydrated || !statsHandler) return
+        _initialStatsHydrated = true
+        playCountText.text = statsHandler.getTotalPlayCount()
+        playTimeText.text = statsHandler.getTotalPlayTime()
+        difficultyStatsData = statsHandler.getDifficultyStats()
+        Qt.callLater(function() {
+            if (!statsHandler) return
+            var top10 = statsHandler.getMostPlayed()
+            songModel.clear()
+            _pendingTop10Items = top10 || []
+            _pendingTop10Index = 0
+            if (_pendingTop10Items.length > 0) {
+                top10PumpTimer.start()
+            }
+        })
+    }
+
+    Connections {
+        target: homeRoot.appWindow
+        function onIsMainRenderedChanged() {
+            if (homeRoot.appWindow && homeRoot.appWindow.isMainRendered) {
+                Qt.callLater(homeRoot._hydrateInitialHomeStats)
+            }
         }
     }
     
@@ -122,14 +181,20 @@ Item {
             homeRoot.aggregationScopeLabel = (settingsHandler.getMostPlayedScope() === 'this_year') ? new Date().getFullYear().toString() : 'All time'
         }
         if (statsHandler) {
-            Qt.callLater(function() {
-                if (statsHandler) {
-                    playCountText.text = statsHandler.getTotalPlayCount()
-                    playTimeText.text = statsHandler.getTotalPlayTime()
-                    difficultyStatsData = statsHandler.getDifficultyStats()
-                    updateTop10()
-                }
-            })
+            if (homeRoot.appWindow && !homeRoot.appWindow.isMainRendered) {
+                playCountText.text = statsHandler.getTotalPlayCount()
+                playTimeText.text = statsHandler.getTotalPlayTime()
+            } else {
+                Qt.callLater(function() {
+                    if (statsHandler) {
+                        _initialStatsHydrated = true
+                        playCountText.text = statsHandler.getTotalPlayCount()
+                        playTimeText.text = statsHandler.getTotalPlayTime()
+                        difficultyStatsData = statsHandler.getDifficultyStats()
+                        updateTop10()
+                    }
+                })
+            }
         }
     }
 
@@ -139,8 +204,21 @@ Item {
         
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: ScrollBar.AlwaysOff
         clip: true
-        
+
+        // Outer scrolling stays off while the mobile (narrow) view is disabled.
+        // Without this, macOS trackpads rubber-band the whole tab even when content fits.
+        function _disableScroll() {
+            if (contentItem) {
+                contentItem.interactive = false
+                contentItem.boundsBehavior = Flickable.StopAtBounds
+                if (contentItem.contentY !== 0) contentItem.contentY = 0
+            }
+        }
+        Component.onCompleted: _disableScroll()
+        onContentItemChanged: _disableScroll()
+
         // [핵심] 상하좌우 여백 40px 통일
         padding: 40 
 
@@ -300,7 +378,7 @@ Item {
                                         color: Qt.rgba(Qt.color(potentialContainer.colorTheme).r, Qt.color(potentialContainer.colorTheme).g, Qt.color(potentialContainer.colorTheme).b, 0.05)
                                     }
 
-                                    layer.enabled: true
+                                    layer.enabled: potentialContainer.visible && potentialContainer.starCount > 0
                                     layer.effect: MultiEffect {
                                         shadowEnabled: true
                                         shadowColor: Qt.rgba(Qt.color(potentialContainer.colorTheme).r, Qt.color(potentialContainer.colorTheme).g, Qt.color(potentialContainer.colorTheme).b, 0.2)
@@ -319,7 +397,7 @@ Item {
                                                 color: potentialContainer.colorTheme
                                                 font.pixelSize: 14
                                                 
-                                                layer.enabled: true
+                                                layer.enabled: potentialContainer.visible && potentialContainer.starCount > 0
                                                 layer.effect: MultiEffect {
                                                     shadowEnabled: true
                                                     shadowColor: Qt.rgba(Qt.color(potentialContainer.colorTheme).r, Qt.color(potentialContainer.colorTheme).g, Qt.color(potentialContainer.colorTheme).b, 0.5)
@@ -497,7 +575,7 @@ Item {
                         id: profileImageMaskItem
                         anchors.fill: parent
                         visible: false
-                        layer.enabled: true
+                        layer.enabled: profileImageHome.visible
                         layer.smooth: true
                         layer.samples: 4
 
@@ -590,7 +668,7 @@ Item {
                     Item {
                         id: profileImageContentWrapper
                         anchors.fill: parent
-                        layer.enabled: true
+                        layer.enabled: profileImageHome.visible
                         layer.smooth: true
                         layer.samples: 4
                         layer.effect: MultiEffect {
@@ -731,7 +809,7 @@ Item {
                                     border.color: rankDiamondBorderColor
                                     border.width: 1
                                     
-                                    layer.enabled: true
+                                    layer.enabled: isTop3
                                     layer.effect: MultiEffect {
                                         shadowEnabled: true
                                         shadowColor: Theme.shadowLight

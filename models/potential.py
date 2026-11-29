@@ -2,6 +2,36 @@
 import math
 
 
+def calculate_potential_from_score(
+    chart_constant: float,
+    score: int,
+    is_cleared: bool = False,
+) -> float:
+    """
+    note_count/shiny_perfect 검증 없이 점수만으로 Arcaea 7.0 곡 포텐셜을 산출한다.
+    (클리어 보너스 +0.2, 소수점 이하 4자리 버림)
+    """
+    if chart_constant <= 0:
+        return 0.0
+
+    if score >= 10_000_000:
+        base = chart_constant + 2.0
+    elif score >= 9_800_000:
+        base = chart_constant + 1.0 + (score - 9_800_000) / 200_000
+    elif score >= 9_500_000:
+        base = chart_constant + 0.0 + (score - 9_500_000) / 300_000
+    elif score >= 8_600_000:
+        base = chart_constant - 1.0 + (score - 8_600_000) / 900_000
+    else:
+        base = 0.0
+
+    base = max(base, 0.0)
+    bonus = 0.2 if is_cleared else 0.0
+    final = base + bonus
+
+    return math.floor(round(final * 10_000, 6)) / 10_000
+
+
 def calculate_potential(
     chart_constant: float,
     note_count: int,
@@ -33,22 +63,7 @@ def calculate_potential(
     if min_shiny_required > shiny_perfect:
         return None
 
-    if score >= 10_000_000:
-        base = chart_constant + 2.0
-    elif score >= 9_800_000:
-        base = chart_constant + 1.0 + (score - 9_800_000) / 200_000
-    elif score >= 9_500_000:
-        base = chart_constant + 0.0 + (score - 9_500_000) / 300_000
-    elif score >= 8_600_000:
-        base = chart_constant - 1.0 + (score - 8_600_000) / 900_000
-    else:
-        base = 0.0
-
-    base = max(base, 0.0)
-    bonus = 0.2 if is_cleared else 0.0
-    final = base + bonus
-
-    return math.floor(round(final * 10_000, 6)) / 10_000
+    return calculate_potential_from_score(chart_constant, score, is_cleared=is_cleared)
 
 
 def calculate_total_potential(

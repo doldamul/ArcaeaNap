@@ -5,7 +5,7 @@ Provides clean separation of DB queries from business logic.
 """
 import sqlite3
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Optional
 
@@ -130,6 +130,64 @@ class ScoreRepository:
             (arcaea_id, difficulty, after_time)
         )
         return cursor.fetchone() is not None
+
+    def get_chart_observations(
+        self, cursor: sqlite3.Cursor
+    ) -> list[tuple[str, int, str, str, str, int | None]]:
+        """
+        scores 테이블에서 (arcaea_id, difficulty)별 AO 관측치를 읽기 전용으로 집계한다.
+
+        제목·아티스트는 최신 rowid의 비어 있지 않은 값, note_count는 NULL을 제외한
+        perfect_count + near_count + miss_count의 최빈값을 반환한다.
+        """
+        cols = {row[1] for row in cursor.execute("PRAGMA table_info(scores)").fetchall()}
+        if "arcaea_id" not in cols or "difficulty" not in cols:
+            return []
+
+        def _sel(col: str) -> str:
+            return col if col in cols else "NULL"
+
+        order_by = "time_played DESC, rowid DESC" if "time_played" in cols else "rowid DESC"
+        query = f"""
+            SELECT arcaea_id, difficulty,
+                   {_sel('title_en')}, {_sel('title_jp')}, {_sel('artist')},
+                   {_sel('perfect_count')}, {_sel('near_count')}, {_sel('miss_count')}
+            FROM scores
+            WHERE arcaea_id IS NOT NULL AND arcaea_id != '' AND difficulty IS NOT NULL
+            ORDER BY {order_by}
+        """
+
+        grouped: dict[tuple[str, int], dict] = {}
+        for aid, diff, title_en, title_jp, artist, perf, near, miss in cursor.execute(query).fetchall():
+            key = (aid, int(diff))
+            entry = grouped.get(key)
+            if entry is None:
+                entry = {
+                    "title_en": "",
+                    "title_jp": "",
+                    "artist": "",
+                    "note_counts": Counter(),
+                }
+                grouped[key] = entry
+
+            if not entry["title_en"] and title_en:
+                entry["title_en"] = str(title_en)
+            if not entry["title_jp"] and title_jp:
+                entry["title_jp"] = str(title_jp)
+            if not entry["artist"] and artist:
+                entry["artist"] = str(artist)
+
+            if perf is not None and near is not None and miss is not None:
+                entry["note_counts"][int(perf) + int(near) + int(miss)] += 1
+
+        observations: list[tuple[str, int, str, str, str, int | None]] = []
+        for (aid, diff), entry in sorted(grouped.items()):
+            counts: Counter = entry["note_counts"]
+            note_count = counts.most_common(1)[0][0] if counts else None
+            observations.append(
+                (aid, diff, entry["title_en"], entry["title_jp"], entry["artist"], note_count)
+            )
+        return observations
 
 
 class PlayCountRepository:
@@ -262,8 +320,9 @@ class FavoriteRepository:
         cursor.execute(self.FAVORITES_INDEX)
 
     def is_favorite(self, cursor: sqlite3.Cursor, target_type: str, target_id: str, difficulty: int = -1) -> bool:
-        """해당 항목이 즐겨찾기 상태인지 확인"""
-        self.ensure_table(cursor)
+        """해당 항목이 즐겨찾기 상태인지 읽기 전용으로 확인"""
+        if not self._has_favorites_table(cursor):
+            return False
         cursor.execute(
             'SELECT 1 FROM favorites WHERE target_type = ? AND target_id = ? AND difficulty = ? LIMIT 1',
             (target_type, target_id, difficulty)
@@ -292,27 +351,90 @@ class FavoriteRepository:
             )
             return True
 
-    def toggle_song_favorite(self, cursor: sqlite3.Cursor, arcaea_id: str, timestamp: Optional[int] = None) -> bool:
+    def _has_favorites_table(self, cursor: sqlite3.Cursor) -> bool:
+        """favorites 테이블 존재 여부를 DDL 없이 확인한다."""
+        cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='favorites' LIMIT 1"
+        )
+        return cursor.fetchone() is not None
+
+    def get_song_favorite_diffs(self, cursor: sqlite3.Cursor, arcaea_id: str) -> set[int]:
+        """특정 arcaea_id의 곡 즐겨찾기(target_type='song') difficulty 집합을 읽기 전용으로 조회."""
+        if not arcaea_id or not self._has_favorites_table(cursor):
+            return set()
+        cursor.execute(
+            "SELECT difficulty FROM favorites WHERE target_type = 'song' AND target_id = ?",
+            (arcaea_id,),
+        )
+        return {int(row[0]) for row in cursor.fetchall()}
+
+    def set_song_favorite(
+        self,
+        cursor: sqlite3.Cursor,
+        arcaea_id: str,
+        anchor: int,
+        song_diffs: set[int],
+        sibling_anchors: list[int],
+        on: bool,
+        timestamp: int | None = None,
+    ) -> None:
         """
-        악곡 즐겨찾기 토글.
-        Returns:
-            bool: 토글 후 즐겨찾기 상태 (True: 추가됨, False: 삭제됨)
+        곡 즐겨찾기를 지연 전환 규칙(설계 §5.10)에 따라 설정/해제한다.
+        트랜잭션(with conn:)은 호출자가 관리하며, 이 메서드는 commit하지 않는다.
         """
-        self.ensure_table(cursor)
-        if self.is_favorite(cursor, 'song', arcaea_id, -1):
+        if not self._has_favorites_table(cursor):
+            if not on:
+                return
+            self.ensure_table(cursor)
+
+        target_diffs = {int(d) for d in song_diffs}
+        if on:
             cursor.execute(
-                'DELETE FROM favorites WHERE target_type = ? AND target_id = ? AND difficulty = ?',
-                ('song', arcaea_id, -1)
+                "SELECT difficulty FROM favorites WHERE target_type = 'song' AND target_id = ?",
+                (arcaea_id,),
             )
-            return False
-        else:
+            existing_diffs = {int(row[0]) for row in cursor.fetchall()}
+            if -1 in existing_diffs or (existing_diffs & target_diffs):
+                return
             if timestamp is None:
                 timestamp = int(time.time() * 1000)
             cursor.execute(
-                'INSERT INTO favorites (target_type, target_id, difficulty, created_at) VALUES (?, ?, ?, ?)',
-                ('song', arcaea_id, -1, timestamp)
+                "INSERT OR IGNORE INTO favorites (target_type, target_id, difficulty, created_at) "
+                "VALUES ('song', ?, ?, ?)",
+                (arcaea_id, int(anchor), int(timestamp)),
             )
-            return True
+            return
+
+        cursor.execute(
+            "SELECT created_at FROM favorites "
+            "WHERE target_type = 'song' AND target_id = ? AND difficulty = -1",
+            (arcaea_id,),
+        )
+        legacy_row = cursor.fetchone()
+        if legacy_row is not None:
+            legacy_created_at = (
+                int(legacy_row[0])
+                if legacy_row[0] is not None
+                else int(timestamp if timestamp is not None else time.time() * 1000)
+            )
+            cursor.execute(
+                "DELETE FROM favorites "
+                "WHERE target_type = 'song' AND target_id = ? AND difficulty = -1",
+                (arcaea_id,),
+            )
+            for sib_anchor in sibling_anchors:
+                cursor.execute(
+                    "INSERT OR IGNORE INTO favorites (target_type, target_id, difficulty, created_at) "
+                    "VALUES ('song', ?, ?, ?)",
+                    (arcaea_id, int(sib_anchor), legacy_created_at),
+                )
+
+        for diff in sorted(target_diffs):
+            cursor.execute(
+                "DELETE FROM favorites "
+                "WHERE target_type = 'song' AND target_id = ? AND difficulty = ?",
+                (arcaea_id, diff),
+            )
 
     def toggle_chart_favorite(self, cursor: sqlite3.Cursor, arcaea_id: str, difficulty: int, timestamp: Optional[int] = None) -> bool:
         """
@@ -338,24 +460,29 @@ class FavoriteRepository:
 
     def get_all_favorites(self, cursor: sqlite3.Cursor) -> dict:
         """
-        모든 즐겨찾기 목록 반환.
+        모든 즐겨찾기 목록을 읽기 전용으로 반환. favorites 테이블이 없으면 DDL 없이 빈 결과를 반환한다.
         Returns:
             dict: {
                 "packs": set[str],
-                "songs": set[str],
+                "songs": dict[str, set[int]],
                 "charts": dict[str, set[int]]
             }
         """
-        self.ensure_table(cursor)
+        if not self._has_favorites_table(cursor):
+            return {
+                "packs": set(),
+                "songs": defaultdict(set),
+                "charts": defaultdict(set),
+            }
         cursor.execute('SELECT target_type, target_id, difficulty FROM favorites')
         packs = set()
-        songs = set()
+        songs = defaultdict(set)
         charts = defaultdict(set)
         for t_type, t_id, diff in cursor.fetchall():
             if t_type == 'pack':
                 packs.add(t_id)
             elif t_type == 'song':
-                songs.add(t_id)
+                songs[t_id].add(int(diff))
             elif t_type == 'chart':
                 charts[t_id].add(int(diff))
         return {

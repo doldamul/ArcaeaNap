@@ -112,40 +112,49 @@ class StatisticsListModel(QAbstractListModel):
     def get_items(self) -> list[dict]:
         return self._items
 
+    def update_song_favorite_status(self, song_db_id: int, is_fav: bool):
+        """특정 곡(songDbId)의 곡 즐겨찾기 상태를 인플레이스로 갱신하고 부분 dataChanged 시그널을 방출한다."""
+        for row, item in enumerate(self._items):
+            if item.get('songDbId') != song_db_id:
+                continue
+            item['isSongFavorite'] = is_fav
+            idx = self.index(row, 0)
+            self.dataChanged.emit(idx, idx, [self.IsSongFavoriteRole])
+
     def update_favorite_status(self, target_type: str, arcaea_id: str, difficulty: int, is_fav: bool):
-        """특정 대상의 즐겨찾기 상태를 인플레이스로 갱신하고 부분 dataChanged 시그널을 방출한다."""
+        """특정 대상(chart)의 즐겨찾기 상태를 인플레이스로 갱신하고 부분 dataChanged 시그널을 방출한다."""
+        if target_type != 'chart':
+            raise ValueError(
+                f"Unsupported target_type {target_type!r}; use update_song_favorite_status(song_db_id, is_fav) for songs."
+            )
         diff_int = int(difficulty) if difficulty is not None else -1
         for row, item in enumerate(self._items):
             if item.get('arcaeaId') != arcaea_id:
                 continue
             changed_roles = []
             idx = self.index(row, 0)
-            if target_type == 'song':
-                item['isSongFavorite'] = is_fav
-                changed_roles.append(self.IsSongFavoriteRole)
-            elif target_type == 'chart':
-                if 'difficulty' in item:
-                    # Chart 모드 아이템: 일치하는 난이도만 갱신
-                    if item.get('difficulty') == diff_int:
-                        item['isChartFavorite'] = is_fav
-                        item['isFavorite'] = is_fav
-                        changed_roles.append(self.IsChartFavoriteRole)
+            if 'difficulty' in item:
+                # Chart 모드 아이템: 일치하는 난이도만 갱신
+                if item.get('difficulty') == diff_int:
+                    item['isChartFavorite'] = is_fav
+                    item['isFavorite'] = is_fav
+                    changed_roles.append(self.IsChartFavoriteRole)
+            else:
+                # Song 모드 아이템: chartFavorites 및 filteredDifficulties 갱신
+                chart_favs = set(item.get('chartFavorites', []))
+                if is_fav:
+                    chart_favs.add(diff_int)
                 else:
-                    # Song 모드 아이템: chartFavorites 및 filteredDifficulties 갱신
-                    chart_favs = set(item.get('chartFavorites', []))
-                    if is_fav:
-                        chart_favs.add(diff_int)
-                    else:
-                        chart_favs.discard(diff_int)
-                    item['chartFavorites'] = list(sorted(chart_favs))
-                    changed_roles.append(self.ChartFavoritesRole)
+                    chart_favs.discard(diff_int)
+                item['chartFavorites'] = list(sorted(chart_favs))
+                changed_roles.append(self.ChartFavoritesRole)
 
-                    new_diffs = [dict(d) for d in item.get('filteredDifficulties', [])]
-                    for d in new_diffs:
-                        if d.get('difficulty') == diff_int:
-                            d['isFavorite'] = is_fav
-                    item['filteredDifficulties'] = new_diffs
-                    changed_roles.append(self.FilteredDifficultiesRole)
+                new_diffs = [dict(d) for d in item.get('filteredDifficulties', [])]
+                for d in new_diffs:
+                    if d.get('difficulty') == diff_int:
+                        d['isFavorite'] = is_fav
+                item['filteredDifficulties'] = new_diffs
+                changed_roles.append(self.FilteredDifficultiesRole)
 
             if changed_roles:
                 self.dataChanged.emit(idx, idx, changed_roles)

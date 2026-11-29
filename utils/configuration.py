@@ -55,6 +55,14 @@ _config_default = {
     },
     'statistics': {
         'best_potential_mark': 'none',  # 'none' | '10' | '30' | '50' | '100' | 'all'
+        'grid_score_display_mode': 'standard',  # 'standard' | 'percent'
+        'grid_pm_detail_enabled': True,
+        'grid_bar_mode': 'clear',  # 'clear' | 'grade'
+        'grid_inner_sort_mode': '',  # '' (default) or one of GRID_SORT_MODES
+        'grid_inner_sort_ascending': '',  # '' (default) | 'true' | 'false'
+        'grid_pack_inner_sort_mode': '',  # '' (default) or one of _GRID_PACK_INNER_SORT_MODES
+        'grid_pack_inner_sort_ascending': '',  # '' (default) | 'true' | 'false'
+        'grid_card_width': 132.0,  # preferred Grid card width in px (zoom); actual width fills the row
     },
 }
 
@@ -151,6 +159,86 @@ def _validate_excluded_packs(v) -> list:
         pass
     return [x.strip() for x in str(v).split(',') if x.strip()]
 
+def _validate_grid_score_display_mode(v: str) -> str:
+    value = str(v).strip().lower()
+    if value not in ('standard', 'percent'):
+        raise ValueError("grid_score_display_mode must be 'standard' or 'percent'")
+    return value
+
+
+GRID_CARD_WIDTH_MIN = 80.0
+GRID_CARD_WIDTH_MAX = 200.0
+
+
+def _validate_grid_card_width(v) -> float:
+    value = float(v)
+    if value != value:  # NaN
+        raise ValueError("grid_card_width must be a number")
+    return max(GRID_CARD_WIDTH_MIN, min(GRID_CARD_WIDTH_MAX, value))
+
+
+def _validate_grid_bar_mode(v: str) -> str:
+    value = str(v).strip().lower()
+    if value not in ('clear', 'grade'):
+        raise ValueError("grid_bar_mode must be 'clear' or 'grade'")
+    return value
+
+
+_GRID_INNER_SORT_MODES = (
+    '',
+    'bp',
+    'level',
+    's_bp',
+    'perceived_bp',
+    'version',
+    'score',
+    'potential',
+    'recent_played',
+    'title',
+)
+
+
+def _validate_grid_inner_sort_mode(v: str) -> str:
+    value = str(v if v is not None else '').strip().lower()
+    if value not in _GRID_INNER_SORT_MODES:
+        raise ValueError(f"grid_inner_sort_mode must be one of {_GRID_INNER_SORT_MODES}")
+    return value
+
+
+def _validate_grid_inner_sort_ascending(v) -> str:
+    value = str(v if v is not None else '').strip().lower()
+    if value not in ('', 'true', 'false'):
+        raise ValueError("grid_inner_sort_ascending must be '', 'true', or 'false'")
+    return value
+
+
+_GRID_PACK_INNER_SORT_MODES: tuple[str, ...] = (
+    '',
+    'bp',
+    'level',
+    's_bp',
+    'perceived_bp',
+    'score',
+    'potential',
+    'recent_played',
+    'title',
+)
+
+
+def _validate_grid_pack_inner_sort_mode(v: str) -> str:
+    value = str(v if v is not None else '').strip().lower()
+    if value not in _GRID_PACK_INNER_SORT_MODES:
+        raise ValueError(f"grid_pack_inner_sort_mode must be one of {_GRID_PACK_INNER_SORT_MODES}")
+    return value
+
+
+def _validate_grid_pack_inner_sort_ascending(v) -> str:
+    value = str(v if v is not None else '').strip().lower()
+    if value not in ('', 'true', 'false'):
+        raise ValueError("grid_pack_inner_sort_ascending must be '', 'true', or 'false'")
+    return value
+
+
 _converters = {
     'general': {
         'cache_path': _validate_cache_path,
@@ -181,6 +269,14 @@ _converters = {
     },
     'statistics': {
         'best_potential_mark': str,
+        'grid_score_display_mode': _validate_grid_score_display_mode,
+        'grid_pm_detail_enabled': lambda v: str(v).lower() == 'true',
+        'grid_bar_mode': _validate_grid_bar_mode,
+        'grid_inner_sort_mode': _validate_grid_inner_sort_mode,
+        'grid_inner_sort_ascending': _validate_grid_inner_sort_ascending,
+        'grid_pack_inner_sort_mode': _validate_grid_pack_inner_sort_mode,
+        'grid_pack_inner_sort_ascending': _validate_grid_pack_inner_sort_ascending,
+        'grid_card_width': _validate_grid_card_width,
     },
 }
 

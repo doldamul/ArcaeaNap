@@ -11,6 +11,9 @@ ColumnLayout {
     property var currentSong: null
     property var difficultiesToShow: []
     property bool showBackToPack: false
+    property bool showBackToGrid: false
+    // "Back to grid" pressed (emitted before returnToGridView) so the Grid can highlight this song's card.
+    signal backToGridRequested()
     property var statsRoot: null
     property var slotRoot: null
     property var detailedViewStackContainer: null
@@ -18,9 +21,9 @@ ColumnLayout {
     property bool isDiffCramped: (statsRoot && statsRoot.isDiffCramped) ? statsRoot.isDiffCramped : false
     property int bestPotentialMarkLimit: (statsRoot && statsRoot.bestPotentialMarkLimit !== undefined) ? statsRoot.bestPotentialMarkLimit : 0
     property string titleFontFamily: (statsRoot && statsRoot.titleFontFamily) ? statsRoot.titleFontFamily : ((typeof embeddedTitleFontFamily === "string" && embeddedTitleFontFamily.length > 0) ? embeddedTitleFontFamily : "Segoe UI")
-    // NOTE: statistics_ui.qml에서 `statsRoot: statsRoot`로 전달하면 자기 자신의 프로퍼티(null)로 해석되어
-    // statsRoot를 통한 thumbnailVersion은 항상 0에 고정된다. 썸네일 다운로드 완료 통지를 받으려면
-    // 컨텍스트 핸들러의 thumbnailVersion(NOTIFY 시그널 보유)을 직접 바인딩해야 한다.
+    // NOTE: statistics_ui.qml은 statsRoot를 `statisticsRootItem`으로 넘긴다(`statsRoot: statsRoot`는 이 객체 자신의
+    // 프로퍼티로 해석되어 null이 된다). thumbnailVersion은 썸네일 다운로드 완료 통지를 바로 받도록
+    // 컨텍스트 핸들러의 thumbnailVersion(NOTIFY 시그널 보유)에 직접 바인딩한다.
     property int thumbnailVersion: statsHandler ? statsHandler.thumbnailVersion : (statisticsHandler ? statisticsHandler.thumbnailVersion : 0)
 
     // Aliases for external reference & contract preservation
@@ -32,6 +35,13 @@ ColumnLayout {
     property alias mainThumbImage: mainThumbImage
     property alias headerChipBar: headerChipBar
     property alias packChip: packChip
+
+    function parseValidSongDbId(v) {
+        if (v === undefined || v === null || typeof v === "boolean") return -1
+        if (String(v).trim() === "") return -1
+        var n = Number(v)
+        return (isFinite(n) && n >= 0) ? n : -1
+    }
 
     function reset() {
         if (bgImage) bgImage.reset()
@@ -46,8 +56,13 @@ ColumnLayout {
                             // Song info header
                             Item {
                                 id: headerContainer
+                                property bool showBackToGrid: Boolean(
+                                    (typeof slotRoot !== "undefined" && slotRoot && slotRoot.showBackToGrid) ||
+                                    songDetailPage.showBackToGrid
+                                )
                                 property bool showBackToPack: Boolean(
                                     (typeof slotRoot !== "undefined" && slotRoot && slotRoot.showBackToPack) ||
+                                    showBackToGrid ||
                                     (typeof detailedViewStackContainer !== "undefined" && detailedViewStackContainer && (detailedViewStackContainer.isCrossfading || detailedViewStackContainer.isDeselectingPack) && detailedViewStackContainer.isReturningFromPackSubSong)
                                 )
                             Layout.fillWidth: true
@@ -85,6 +100,17 @@ ColumnLayout {
                                 z: 30
                                 visible: headerContainer.showBackToPack
                                 clip: true
+                                property bool _barShown: false
+                                onVisibleChanged: {
+                                    if (!visible) {
+                                        _barShown = false
+                                    } else {
+                                        Qt.callLater(function() {
+                                            _barShown = visible
+                                        })
+                                    }
+                                }
+                                Component.onCompleted: _barShown = visible
 
                                 Rectangle {
                                     anchors.top: parent.top
@@ -117,14 +143,42 @@ ColumnLayout {
                                         anchors.rightMargin: 16
                                         spacing: 8
 
-                                        Text {
-                                            text: "← Back to Pack Dashboard"
-                                            color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
-                                            font.bold: true
-                                            font.pixelSize: 13
-                                        }
+                                        Item {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
 
-                                        Item { Layout.fillWidth: true }
+                                            Text {
+                                                id: backToPackLabel
+                                                objectName: "backToPackLabel"
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "← Back to Pack Dashboard"
+                                                color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                font.bold: true
+                                                font.pixelSize: 13
+                                                opacity: headerContainer.showBackToGrid ? 0.0 : 1.0
+                                                Behavior on opacity {
+                                                    enabled: backToPackBarContainer._barShown
+                                                    NumberAnimation { duration: 140; easing.type: Easing.OutQuad }
+                                                }
+                                            }
+
+                                            Text {
+                                                id: backToGridLabel
+                                                objectName: "backToGridLabel"
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "← Back to Grid"
+                                                color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                font.bold: true
+                                                font.pixelSize: 13
+                                                opacity: headerContainer.showBackToGrid ? 1.0 : 0.0
+                                                Behavior on opacity {
+                                                    enabled: backToPackBarContainer._barShown
+                                                    NumberAnimation { duration: 140; easing.type: Easing.OutQuad }
+                                                }
+                                            }
+                                        }
                                     }
 
                                     MouseArea {
@@ -137,7 +191,12 @@ ColumnLayout {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             if (statisticsHandler) {
-                                                statisticsHandler.returnToPackDashboard()
+                                                if (headerContainer.showBackToGrid) {
+                                                    songDetailPage.backToGridRequested()
+                                                    statisticsHandler.returnToGridView()
+                                                } else {
+                                                    statisticsHandler.returnToPackDashboard()
+                                                }
                                             }
                                         }
                                     }
@@ -155,7 +214,7 @@ ColumnLayout {
                                     width: parent.width
                                     height: parent.height + (isNarrow ? 0 : 20)
                                     visible: false
-                                    layer.enabled: true
+                                    layer.enabled: Boolean(currentSong)
                                     layer.smooth: true
                                     layer.samples: 4
                                     
@@ -174,7 +233,7 @@ ColumnLayout {
                                     width: parent.width
                                     height: parent.height + (isNarrow ? 0 : 20)
                                     
-                                    layer.enabled: true
+                                    layer.enabled: Boolean(currentSong)
                                     layer.smooth: true
                                     layer.samples: 4
                                     layer.effect: MultiEffect {
@@ -207,7 +266,7 @@ ColumnLayout {
                                         fillMode: Image.PreserveAspectCrop
                                         antialiasing: true
                                         
-                                        layer.enabled: true
+                                        layer.enabled: Boolean(currentSong)
                                         layer.effect: MultiEffect {
                                             blurEnabled: true
                                             blur: 0.6
@@ -262,7 +321,7 @@ ColumnLayout {
                                             ColorAnimation { duration: 140; easing.type: Easing.OutQuad }
                                         }
                                         
-                                        layer.enabled: true
+                                        layer.enabled: Boolean(currentSong) && opacity > 0.0
                                         layer.effect: MultiEffect {
                                             blurEnabled: true
                                             blur: 1.0
@@ -331,122 +390,15 @@ ColumnLayout {
                                             width: packText.implicitWidth + 20
                                             height: 24
                                             radius: 12
-                                            color: {
-                                                if (currentSong && currentSong.packColor) {
-                                                    if (Theme.isDarkMode) {
-                                                        return Theme.alpha(currentSong.packColor, packMouseArea.containsMouse ? 0.50 : 0.35)
-                                                    }
-                                                    return packChip.getLightModePackBgColor(currentSong.packColor, packMouseArea.containsMouse)
-                                                }
-                                                return packMouseArea.containsMouse ? Theme.alpha(Theme.badgePackBg, 0.85) : Theme.alpha(Theme.badgePackBg, 0.60)
-                                            }
-                                            border.color: {
-                                                if (currentSong && currentSong.packColor) {
-                                                    return Theme.alpha(currentSong.packColor, packMouseArea.containsMouse ? 0.95 : 0.80)
-                                                }
-                                                return Theme.alpha(Theme.badgePackBorder, 0.80)
-                                            }
+                                            color: Theme.packChipBg(currentSong ? currentSong.packColor : "", Theme.isDarkMode, packMouseArea.containsMouse)
+                                            border.color: Theme.packChipBorder(currentSong ? currentSong.packColor : "", packMouseArea.containsMouse, 0.80, 0.95, Theme.badgePackBorder)
                                             border.width: 1
-
-                                            // Helper to convert hex pack color to accessible pastel tone (Dark mode: L=0.88)
-                                            function getPastelColor(hexColor, isDark) {
-                                                if (!hexColor) return Theme.badgePackText
-                                                try {
-                                                    var c = Qt.color(hexColor)
-                                                    var r = c.r, g = c.g, b = c.b
-                                                    var max = Math.max(r, g, b), min = Math.min(r, g, b)
-                                                    var h, s, l = (max + min) / 2
-                                                    if (max === min) {
-                                                        h = s = 0
-                                                    } else {
-                                                        var d = max - min
-                                                        s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-                                                        switch (max) {
-                                                            case r: h = (g - b) / d + (g < b ? 6 : 0); break
-                                                            case g: h = (b - r) / d + 2; break
-                                                            case b: h = (r - g) / d + 4; break
-                                                        }
-                                                        h /= 6
-                                                    }
-                                                    var targetL = 0.88 // Header always has dark blur overlay
-                                                    if (s < 0.08) {
-                                                        return Qt.hsla(0, 0, targetL, 1.0)
-                                                    }
-                                                    var targetS = Math.min(s, 0.65)
-                                                    targetS = Math.max(targetS, 0.40)
-                                                    return Qt.hsla(h, targetS, targetL, 1.0)
-                                                } catch (e) {
-                                                    return Theme.badgePackText
-                                                }
-                                            }
-
-                                            // Helper to get dark pastel text color for light mode (black mixed with pastel tone: L=0.18)
-                                            function getDarkPastelColor(hexColor) {
-                                                if (!hexColor) return Theme.badgePackText
-                                                try {
-                                                    var c = Qt.color(hexColor)
-                                                    var r = c.r, g = c.g, b = c.b
-                                                    var max = Math.max(r, g, b), min = Math.min(r, g, b)
-                                                    var h = 0, s = 0, l = (max + min) / 2
-                                                    if (max !== min) {
-                                                        var d = max - min
-                                                        s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-                                                        switch (max) {
-                                                            case r: h = (g - b) / d + (g < b ? 6 : 0); break
-                                                            case g: h = (b - r) / d + 2; break
-                                                            case b: h = (r - g) / d + 4; break
-                                                        }
-                                                        h /= 6
-                                                    }
-                                                    var targetL = 0.18 // Dark base (tinted black)
-                                                    if (s < 0.08) {
-                                                        return Qt.hsla(0, 0, targetL, 1.0)
-                                                    }
-                                                    var targetS = Math.min(Math.max(s, 0.40), 0.65)
-                                                    return Qt.hsla(h, targetS, targetL, 1.0)
-                                                } catch (e) {
-                                                    return "#1A1A20"
-                                                }
-                                            }
-
-                                            // Helper to get light mode pack background (increased brightness and white-mix: L=0.84, S<=0.32, Alpha=0.82)
-                                            function getLightModePackBgColor(hexColor, containsMouse) {
-                                                if (!hexColor) return containsMouse ? Theme.alpha(Theme.badgePackBg, 0.92) : Theme.alpha(Theme.badgePackBg, 0.82)
-                                                try {
-                                                    var c = Qt.color(hexColor)
-                                                    var r = c.r, g = c.g, b = c.b
-                                                    var max = Math.max(r, g, b), min = Math.min(r, g, b)
-                                                    var h = 0, s = 0, l = (max + min) / 2
-                                                    if (max !== min) {
-                                                        var d = max - min
-                                                        s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-                                                        switch (max) {
-                                                            case r: h = (g - b) / d + (g < b ? 6 : 0); break
-                                                            case g: h = (b - r) / d + 2; break
-                                                            case b: h = (r - g) / d + 4; break
-                                                        }
-                                                        h /= 6
-                                                    }
-                                                    var targetL = Math.max(l + (1.0 - l) * 0.45, 0.84)
-                                                    var targetS = Math.min(s * 0.65, 0.32)
-                                                    var brightColor = (s < 0.08) ? Qt.hsla(0, 0, targetL, 1.0) : Qt.hsla(h, targetS, targetL, 1.0)
-                                                    var alphaVal = containsMouse ? 0.92 : 0.82
-                                                    return Theme.alpha(brightColor, alphaVal)
-                                                } catch (e) {
-                                                    return Theme.alpha(hexColor, containsMouse ? 0.92 : 0.82)
-                                                }
-                                            }
 
                                             Text {
                                                 id: packText
                                                 anchors.centerIn: parent
                                                 text: headerChipBar.displayPackName
-                                                color: {
-                                                    if (currentSong && currentSong.packColor) {
-                                                        return Theme.isDarkMode ? packChip.getPastelColor(currentSong.packColor, true) : packChip.getDarkPastelColor(currentSong.packColor)
-                                                    }
-                                                    return Theme.badgePackText
-                                                }
+                                                color: Theme.packChipText(currentSong ? currentSong.packColor : "", Theme.isDarkMode, Theme.badgePackText, Theme.packChipTextErrorFallback)
                                                 font.pixelSize: 11
                                                 font.bold: true
                                             }
@@ -597,11 +549,7 @@ ColumnLayout {
                                 color: {
                                     if (headerSongFavMouse.pressed) return "transparent"
                                     var isHovered = headerSongFavMouse.containsMouse
-                                    if (Theme.isDarkMode) {
-                                        return isHovered ? Theme.alpha("#FFFFFF", 0.30) : Theme.alpha("#FFFFFF", 0.15)
-                                    } else {
-                                        return isHovered ? Theme.alpha("#000000", 0.30) : Theme.alpha("#000000", 0.15)
-                                    }
+                                    return isHovered ? Theme.heroActionBgHover : Theme.heroActionBg
                                 }
                                 Behavior on color { ColorAnimation { duration: 150 } }
 
@@ -618,8 +566,9 @@ ColumnLayout {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: (mouse) => {
                                         mouse.accepted = true
-                                        if (statisticsHandler && currentSong && currentSong.arcaeaId) {
-                                            statisticsHandler.toggleSongFavorite(currentSong.arcaeaId)
+                                        var sid = currentSong ? songDetailPage.parseValidSongDbId(currentSong.songDbId) : -1
+                                        if (statisticsHandler && sid >= 0) {
+                                            statisticsHandler.toggleSongFavorite(sid)
                                         }
                                     }
                                 }
@@ -670,6 +619,7 @@ ColumnLayout {
                                 }
 
                                 visible: currentSong !== null && sheetAvailable && sheetDiffName !== ""
+                                         && !Boolean(activeChart && activeChart.isVirtual)
                                          // NOTE: 전역 statisticsHandler 상태(pack 대시보드 진입 등)를 직접 참조하면 크로스페이드 시작 전에
                                          // 0ms로 숨겨지므로 참조하지 않는다. 슬롯 가시성/페이드는 상위 컨테이너가 담당한다.
                                          && showShortcut
@@ -685,11 +635,7 @@ ColumnLayout {
                                 border.width: 0
                                 color: {
                                     var isHovered = sheetSearchMouse.containsMouse && !searching
-                                    if (Theme.isDarkMode) {
-                                        return isHovered ? Theme.alpha("#FFFFFF", 0.30) : Theme.alpha("#FFFFFF", 0.15)
-                                    } else {
-                                        return isHovered ? Theme.alpha("#000000", 0.30) : Theme.alpha("#000000", 0.15)
-                                    }
+                                    return isHovered ? Theme.heroActionBgHover : Theme.heroActionBg
                                 }
 
                                 Behavior on color { ColorAnimation { duration: 150 } }
@@ -789,13 +735,14 @@ ColumnLayout {
                                         clip: false; spacing: 15
                                         
                                         Repeater {
-                                            model: difficultiesToShow
+                                            model: (isNarrow || isDiffCramped) ? difficultiesToShow : []
                                             
                                             DiffCard {
                                                 diffName: modelData.difficultyName || ""
                                                 diffLevel: modelData.level || ""
                                                 diffColorTag: modelData.diffColorTag || ""
                                                 isInscribed: modelData.isInscribed || false
+                                                isVirtual: Boolean(modelData && modelData.isVirtual)
                                                 score: modelData.bestScore || 0
                                                 rank: modelData.rank || ""
                                                 clearTypeText: modelData.clearTypeText || ""
@@ -871,7 +818,7 @@ ColumnLayout {
                                     spacing: baseSpacing + sExtra
                                     
                                     Repeater {
-                                        model: difficultiesToShow
+                                        model: (!isNarrow && !isDiffCramped) ? difficultiesToShow : []
                                         
                                         DiffCard {
                                             Layout.leftMargin: index === 0 ? 2 * desktopRow.sExtra : 0
@@ -881,6 +828,7 @@ ColumnLayout {
                                             diffLevel: modelData.level || ""
                                             diffColorTag: modelData.diffColorTag || ""
                                             isInscribed: modelData.isInscribed || false
+                                            isVirtual: Boolean(modelData && modelData.isVirtual)
                                             score: modelData.bestScore || 0
                                             rank: modelData.rank || ""
                                             clearTypeText: modelData.clearTypeText || ""

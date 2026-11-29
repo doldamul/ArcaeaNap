@@ -2,49 +2,84 @@ import json
 import re
 import urllib.request
 import urllib.parse
-import urllib.error
 from bs4 import BeautifulSoup
-from repositories.song_repository import get_connection, init_songs_db
+from models.song_sources import WikiSong
 
 WIKI_API_URL = 'https://arcaea.fandom.com/api.php'
 WIKI_PAGE = 'Songs_by_Date'
 
-def open_wiki():
-    try:
-        print("request data to MediaWiki API...")
-        
-        params = {
-            'action': 'parse',
-            'page': WIKI_PAGE,
-            'format': 'json',
-            'prop': 'text'
-        }
-        query_string = urllib.parse.urlencode(params)
-        full_url = f"{WIKI_API_URL}?{query_string}"
-        
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': '*/*'
-        }
-        
-        req = urllib.request.Request(full_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
-        
-        if 'error' in data:
-            print(f"API Error: {data['error']['info']}")
-            return
-        
-        html = data['parse']['text']['*']
-        songs_data, ins_titles = parse_wiki_html(html)
-        print(f"complete: {len(songs_data)} songs, {len(ins_titles)} inscribed")
-        
-        save_data(songs_data, ins_titles)
-        
-    except (urllib.error.URLError, TimeoutError) as e:
-        print(f"HTTP request error: {e}")
-    except Exception as e:
-        print(f"Wiki crawling error: {e}")
+
+def _parse_length_seconds(length_str: str | None) -> int | None:
+    """Convert 'm:ss' length string to integer seconds, or None if invalid."""
+    if not length_str:
+        return None
+    parts = str(length_str).split(':')
+    if len(parts) == 2:
+        try:
+            return int(parts[0]) * 60 + int(parts[1])
+        except ValueError:
+            return None
+    return None
+
+
+def fetch_wiki_songs() -> list[WikiSong]:
+    """Fetch and parse Arcaea Wiki Songs_by_Date into WikiSong objects. Raises on HTTP/API error."""
+    print("request data to MediaWiki API...")
+
+    params = {
+        'action': 'parse',
+        'page': WIKI_PAGE,
+        'format': 'json',
+        'prop': 'text',
+    }
+    query_string = urllib.parse.urlencode(params)
+    full_url = f"{WIKI_API_URL}?{query_string}"
+
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': '*/*',
+    }
+
+    req = urllib.request.Request(full_url, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode('utf-8'))
+
+    if 'error' in data:
+        err_info = data['error'].get('info', str(data['error'])) if isinstance(data['error'], dict) else str(data['error'])
+        raise RuntimeError(f"Wiki API Error: {err_info}")
+
+    html = data['parse']['text']['*']
+    songs_data, ins_titles = parse_wiki_html(html)
+    print(f"complete: {len(songs_data)} songs, {len(ins_titles)} inscribed")
+
+    wiki_songs: list[WikiSong] = []
+    for item in songs_data:
+        title = item[0]
+        artist = item[1] or ""
+        length_str = item[2]
+        bpm = item[3] or None
+        pack = (item[4] if len(item) > 4 else None) or None
+        pack_abbr = (item[5] if len(item) > 5 else None) or None
+        version = (item[6] if len(item) > 6 else None) or None
+        pack_color = (item[7] if len(item) > 7 else None) or None
+        chart_versions = dict(item[8]) if (len(item) > 8 and item[8]) else {}
+
+        wiki_songs.append(
+            WikiSong(
+                title=title,
+                artist=artist,
+                length=_parse_length_seconds(length_str),
+                bpm=bpm,
+                pack=pack,
+                pack_abbr=pack_abbr,
+                version=version,
+                pack_color=pack_color,
+                chart_versions=chart_versions,
+                is_inscribed_byd=(title in ins_titles),
+            )
+        )
+
+    return wiki_songs
 
 
 def _extract_cell_parts(cell) -> list[str]:
@@ -354,86 +389,5 @@ def parse_wiki_html(html: str) -> tuple[list, set]:
     return songs_data, ins_titles
 
 
-def save_data(data, ins_titles=None):
-    init_songs_db()
-    
-    print(f"save data to songs.db...")
-    
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    try:
-        updated_count = 0
-        from repositories.song_repository import (
-            resolve_song_id_with_artist,
-            update_song_metadata,
-            update_song_wiki_metadata,
-            update_chart_inscribed_flag,
-            update_chart_version,
-            fill_missing_arcaea_ids_from_scores,
-            fill_song_titles_from_scores,
-        )
-        
-        for item in data:
-            title = item[0]
-            artist = item[1]
-            length_str = item[2]
-            bpm = item[3]
-            pack = item[4] if len(item) > 4 else None
-            pack_abbr = item[5] if len(item) > 5 else None
-            version = item[6] if len(item) > 6 else None
-            pack_color = item[7] if len(item) > 7 else None
-            chart_versions = item[8] if len(item) > 8 else {}
-
-            # Convert length "m:ss" to seconds (int)
-            length_seconds = None
-            if length_str:
-                parts = length_str.split(':')
-                if len(parts) == 2:
-                    try:
-                        length_seconds = int(parts[0]) * 60 + int(parts[1])
-                    except:
-                        pass # keep None
-            
-            # Resolve ID (handles case-insensitivity and Wiki Exceptions)
-            song_id = resolve_song_id_with_artist(cursor, title, artist)
-            
-            # Update Metadata with pack, version, and pack_color
-            update_song_wiki_metadata(cursor, song_id, artist, length_seconds, bpm, pack, pack_abbr, version, pack_color)
-            updated_count += 1
-
-            if song_id:
-                # 1) 기본 곡 출시 버전으로 차트 버전 백필
-                if version:
-                    cursor.execute(
-                        "UPDATE charts SET version = ? WHERE song_id = ? AND (version IS NULL OR version = '')",
-                        (version, song_id)
-                    )
-                # 2) 별도 출시 버전(BYD/ETR 등) 업데이트
-                if chart_versions:
-                    for diff, c_ver in chart_versions.items():
-                        update_chart_version(cursor, song_id, diff, c_ver)
-
-        # Inscribed 채보 플래그 반영 (difficulty 3)
-        if ins_titles:
-            ins_updated = 0
-            for title in ins_titles:
-                song_id = resolve_song_id_with_artist(cursor, title, None)
-                if song_id and update_chart_inscribed_flag(cursor, song_id, 3, 1):
-                    ins_updated += 1
-            print(f"updated {ins_updated} inscribed charts")
-            
-        conn.commit()
-        print(f"save data to songs.db complete: {updated_count} songs")
-        
-        # Try to fill arcaea_id from user_scores.db
-        fill_missing_arcaea_ids_from_scores()
-        fill_song_titles_from_scores()
-        
-    except Exception as e:
-        print(f"save data to songs.db error: {e}")
-    finally:
-        conn.close()
-
 if __name__ == '__main__':
-    open_wiki()
+    fetch_wiki_songs()

@@ -176,7 +176,6 @@ ApplicationWindow {
         }
         updateNativeDragRegions()
 
-        dbMissingPopup.refreshGoogleConnectionState()
         if (startupHandler) {
             startupHandler.checkAndLoad()
             startupHandler.start_idle_detection(window)
@@ -750,13 +749,22 @@ ApplicationWindow {
             source: "statistics_ui.qml"
             tabIndex: 2
 
+            Timer {
+                id: analyzePrewarmDelayTimer
+                interval: 320
+                repeat: false
+                onTriggered: {
+                    if (typeof analyzeTabLoader !== "undefined" && analyzeTabLoader && !analyzeTabLoader.wasLoaded) {
+                        analyzeTabLoader.prewarm()
+                    }
+                }
+            }
+
             onStatusChanged: {
                 if (status === Loader.Ready) {
                     // 2차 프리웜(Statistics 탭) 완료 후 다음 유휴 턴에 3차 프리웜(Analyze 탭) 가동
                     Qt.callLater(function() {
-                        if (typeof analyzeTabLoader !== "undefined" && analyzeTabLoader && !analyzeTabLoader.wasLoaded) {
-                            analyzeTabLoader.prewarm()
-                        }
+                        analyzePrewarmDelayTimer.start()
                     })
                 }
             }
@@ -808,9 +816,6 @@ ApplicationWindow {
             if (statisticsHandler) {
                 statisticsHandler.refreshData()
             }
-        }
-        function onGoogleSheetConnectionChanged() {
-            dbMissingPopup.refreshGoogleConnectionState()
         }
     }
 
@@ -918,14 +923,8 @@ ApplicationWindow {
         closePolicy: Popup.NoAutoClose // 수동 조작으로만 닫히게 설정
 
         property string helpText: "Hover over an option to see details."
-        function refreshGoogleConnectionState() {
-            if (!settingsHandler || !popupGoogleButton) {
-                return
-            }
-            popupGoogleButton.isConnected = settingsHandler.isGoogleSheetConnected()
-            popupGoogleButton.connectionInfo = settingsHandler.getGoogleSheetConnectionInfo()
-        }
-        onOpened: refreshGoogleConnectionState()
+        // true: songs.db는 있으나 구 스키마 — 업데이트 안내(재구축 전까지 기존 데이터로 동작)
+        property bool outdated: false
 
         background: Rectangle {
             color: Theme.bgCard
@@ -942,7 +941,7 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
-                text: "Song Database Missing"
+                text: dbMissingPopup.outdated ? "Song Database Update Required" : "Song Database Missing"
                 font.bold: true
                 font.pixelSize: 18
                 color: Theme.textPrimary
@@ -951,94 +950,12 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
-                text: "Google Account login is required to build the initial songs.db."
+                text: dbMissingPopup.outdated
+                      ? "Your song database uses an older format. Rebuild it to fix song matching. Your current data keeps working until then."
+                      : "songs.db is required to show your song data. Generate it now (this may take a few minutes)."
                 wrapMode: Text.WordWrap
                 color: Theme.textSecondary
                 horizontalAlignment: Text.AlignHCenter
-            }
-
-            // Google connection card
-            Rectangle {
-                id: popupGoogleButton
-                Layout.alignment: Qt.AlignHCenter
-                Layout.fillWidth: true
-                Layout.maximumWidth: 360
-                Layout.preferredHeight: 86
-                radius: 10
-                color: isConnected ? Theme.googleBg : Theme.bgInput
-                border.color: isConnected ? Theme.browserDesc : Theme.borderCard
-                border.width: 1
-
-                property bool isConnected: settingsHandler ? settingsHandler.isGoogleSheetConnected() : false
-                property var connectionInfo: settingsHandler ? settingsHandler.getGoogleSheetConnectionInfo() : ({})
-                property string connectionText: {
-                    var info = popupGoogleButton.connectionInfo
-                    if (!info || Object.keys(info).length === 0) return ""
-                    if (!info.user_email) return ""
-                    if (info.formatted_date) {
-                        return info.user_email + "\n" + info.formatted_date
-                    }
-                    return info.user_email
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 12
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-
-                        Text {
-                            text: "Google Sheet"
-                            font.bold: true
-                            font.pixelSize: 13
-                            color: popupGoogleButton.isConnected ? Theme.googleTitle : Theme.titleOff
-                        }
-
-                        Text {
-                            text: popupGoogleButton.isConnected ? "Connected" : "Not Connected"
-                            font.pixelSize: 11
-                            color: popupGoogleButton.isConnected ? Theme.googleTitle : Theme.statusOff
-                        }
-
-                        Text {
-                            visible: popupGoogleButton.isConnected && popupGoogleButton.connectionText.length > 0
-                            text: popupGoogleButton.connectionText
-                            font.pixelSize: 10
-                            color: Theme.settingsTextMuted
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-
-                    Basic.Button {
-                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                        Layout.preferredWidth: 110
-                        text: popupGoogleButton.isConnected ? "Disconnect" : "Connect"
-                        onClicked: {
-                            if (settingsHandler) {
-                                if (popupGoogleButton.isConnected) {
-                                    settingsHandler.disconnectGoogleSheet()
-                                } else {
-                                    settingsHandler.connectGoogleSheet()
-                                }
-                                dbMissingPopup.refreshGoogleConnectionState()
-                            }
-                        }
-                        background: Rectangle {
-                            color: Theme.borderCard
-                            radius: 6
-                        }
-                        contentItem: Text {
-                            text: parent.text
-                            color: parent.enabled ? Theme.textPrimary : Theme.textDisabled
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                    }
-                }
             }
 
             Text {
@@ -1055,79 +972,60 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 12
 
-                ColumnLayout {
+                Basic.Button {
+                    id: generateNowBtn
                     Layout.fillWidth: true
-                    spacing: 4
-
-                    Basic.Button {
-                        id: generateNowBtn
-                        Layout.fillWidth: true
-                        text: "Generate Now"
-                        enabled: popupGoogleButton.isConnected
-                        hoverEnabled: true
-                        onHoveredChanged: {
-                            if (hovered) {
-                                dbMissingPopup.helpText = "Start generating songs.db now. This may take a few minutes."
-                            } else if (!generateLaterBtn.hovered) {
-                                dbMissingPopup.helpText = "Hover over an option to see details."
-                            }
-                        }
-                        onClicked: {
-                            dbMissingPopup.close()
-                            if (startupHandler) {
-                                startupHandler.startInitialLoad()
-                            }
-                        }
-                        background: Rectangle { color: generateNowBtn.enabled ? Theme.bgButton : Theme.bgItemHover; radius: 8 }
-                        contentItem: Text {
-                            text: parent.text
-                            color: parent.enabled ? Theme.textPrimary : Theme.textDisabled
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                    text: dbMissingPopup.outdated ? "Rebuild Now" : "Generate Now"
+                    hoverEnabled: true
+                    onHoveredChanged: {
+                        if (hovered) {
+                            dbMissingPopup.helpText = dbMissingPopup.outdated
+                                ? "Rebuild songs.db in the new format now. This may take a few minutes."
+                                : "Start generating songs.db now. This may take a few minutes."
+                        } else if (!generateLaterBtn.hovered) {
+                            dbMissingPopup.helpText = "Hover over an option to see details."
                         }
                     }
-
-                    Text {
-                        text: "Requires Google login"
-                        font.pixelSize: 10
-                        color: Theme.browserBtnBg
+                    onClicked: {
+                        dbMissingPopup.close()
+                        if (startupHandler) {
+                            startupHandler.startInitialLoad()
+                        }
+                    }
+                    background: Rectangle { color: Theme.bgButton; radius: 8 }
+                    contentItem: Text {
+                        text: parent.text
+                        color: parent.enabled ? Theme.textPrimary : Theme.textDisabled
                         horizontalAlignment: Text.AlignHCenter
-                        Layout.fillWidth: true
-                        visible: !generateNowBtn.enabled
+                        verticalAlignment: Text.AlignVCenter
                     }
                 }
 
-                ColumnLayout {
+                Basic.Button {
+                    id: generateLaterBtn
                     Layout.fillWidth: true
-                    spacing: 4
-
-                    Basic.Button {
-                        id: generateLaterBtn
-                        Layout.fillWidth: true
-                        text: "Generate Later"
-                        hoverEnabled: true
-                        onHoveredChanged: {
-                            if (hovered) {
-                                dbMissingPopup.helpText = "Skip for now. You can generate it later in the Settings tab."
-                            } else if (!generateNowBtn.hovered) {
-                                dbMissingPopup.helpText = "Hover over an option to see details."
-                            }
-                        }
-                        onClicked: {
-                            dbMissingPopup.close()
-                            window.isLoading = false
-                        }
-                        background: Rectangle { color: Theme.bgButton; radius: 8 }
-                        contentItem: Text {
-                            text: parent.text
-                            color: parent.enabled ? Theme.textPrimary : Theme.textDisabled
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                    text: dbMissingPopup.outdated ? "Later" : "Generate Later"
+                    hoverEnabled: true
+                    onHoveredChanged: {
+                        if (hovered) {
+                            dbMissingPopup.helpText = dbMissingPopup.outdated
+                                ? "Keep using the current data. You can rebuild it later in the Settings tab."
+                                : "Skip for now. You can generate it later in the Settings tab."
+                        } else if (!generateNowBtn.hovered) {
+                            dbMissingPopup.helpText = "Hover over an option to see details."
                         }
                     }
-                    
-                    // 빈 공간 채우기 용도
-                    Item { Layout.preferredHeight: 14; Layout.fillWidth: true; visible: !generateNowBtn.enabled }
+                    onClicked: {
+                        dbMissingPopup.close()
+                        window.isLoading = false
+                    }
+                    background: Rectangle { color: Theme.bgButton; radius: 8 }
+                    contentItem: Text {
+                        text: parent.text
+                        color: parent.enabled ? Theme.textPrimary : Theme.textDisabled
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
                 }
             }
         }
@@ -1143,12 +1041,15 @@ ApplicationWindow {
             if (settingsHandler) {
                 settingsHandler.settingsChanged() // isSongsDbExisting 프로퍼티 갱신을 유도
             }
-            // Refresh all handlers after database is created
-            if (statsHandler) {
-                statsHandler.refreshStats()
-            }
-            if (statisticsHandler) {
-                statisticsHandler.refreshData()
+            // Refresh handlers only after songs.db was actually (re)built. When it already existed at launch,
+            // StatsHandler/StatisticsHandler have loaded it in their constructors, so reloading is duplicate work.
+            if (startupHandler && startupHandler.dbRebuilt) {
+                if (statsHandler) {
+                    statsHandler.refreshStats()
+                }
+                if (statisticsHandler) {
+                    statisticsHandler.refreshData()
+                }
             }
         }
         function onErrorOccurred(msg) {
@@ -1157,8 +1058,14 @@ ApplicationWindow {
         }
         function onSongsDbMissing() {
             // DB가 없을 때 팝업 표시
+            dbMissingPopup.outdated = false
             window.isLoading = false
-            dbMissingPopup.refreshGoogleConnectionState()
+            dbMissingPopup.open()
+        }
+        function onSongsDbOutdated() {
+            // DB는 있으나 구 스키마: 업데이트 안내(기존 데이터로 계속 동작)
+            dbMissingPopup.outdated = true
+            window.isLoading = false
             dbMissingPopup.open()
         }
     }

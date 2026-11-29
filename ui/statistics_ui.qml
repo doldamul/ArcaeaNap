@@ -7,7 +7,17 @@ import QtQuick.Effects
 
 Item {
     id: statsRoot
+    // Unshadowed handle to this root: inside StatisticsSongDetailView / StatisticsPackDashboardView instances,
+    // the name `statsRoot` resolves to their own `statsRoot` property (null), not to this id.
+    readonly property Item statisticsRootItem: statsRoot
     anchors.fill: parent
+
+    function parseValidSongDbId(v) {
+        if (v === undefined || v === null || typeof v === "boolean") return -1
+        if (String(v).trim() === "") return -1
+        var n = Number(v)
+        return (isFinite(n) && n >= 0) ? n : -1
+    }
 
     // [수정] 반응형 기준점 세분화
     // 1. 완전 모바일 모드 진입 시점 (StackView 전환)
@@ -19,8 +29,495 @@ Item {
 
     // Data from statisticsHandler
     property int thumbnailVersion: statsHandler ? statsHandler.thumbnailVersion : (statisticsHandler ? statisticsHandler.thumbnailVersion : 0)
-    readonly property bool isPackMode: Boolean(statisticsHandler && statisticsHandler.displayMode === "pack")
-    readonly property bool isPackDashboardTarget: Boolean(statisticsHandler && statisticsHandler.displayMode === "pack" && statisticsHandler.isPackDetailView)
+    readonly property bool isGridMode: Boolean(statisticsHandler && statisticsHandler.viewStyle === "grid")
+    readonly property bool usesGridSortList: isGridMode && Boolean(statisticsHandler && statisticsHandler.displayMode !== "pack")
+    property bool gridViewsLoaded: false
+    property Item listWrapperRef: null
+    readonly property var gridListViewItem: (typeof gridListViewLoader !== "undefined" && gridListViewLoader) ? gridListViewLoader.item : null
+    onIsGridModeChanged: {
+        if (isGridMode && !gridViewsLoaded) {
+            gridViewsLoaded = true
+        }
+        if (!isGridMode) {
+            statsRoot._activeScrollTarget = null
+            statsRoot.clearGridHighlight()
+        }
+    }
+    // Pack List only: Pack-Grid (pack + grid view) uses the Grid views instead of the pack list/dashboard.
+    readonly property bool isPackMode: Boolean(statisticsHandler && statisticsHandler.displayMode === "pack" && statisticsHandler.viewStyle !== "grid")
+    readonly property bool isPackDashboardTarget: isPackMode && Boolean(statisticsHandler.isPackDetailView)
+    property real syncGridScrollY: 0
+    property string lastGridKind: ""
+    // Pack-Grid items: P5-B 56px 2-row band + uniformly spaced body (4 sections, 12px gaps) = 282
+    // for both Title sort (compactBand hides right representative) and other sorts. Chart/Song group dashboards stay 206.
+    readonly property bool isPackGridView: Boolean(statisticsHandler && statisticsHandler.displayMode === "pack" && statisticsHandler.viewStyle === "grid")
+    readonly property real gridDashboardHeight: isPackGridView ? 282 : 206
+    onGridDashboardHeightChanged: {
+        statsRoot._lastGridColumns = -1
+        statsRoot.refreshGridData()
+    }
+    property real gridTopCoverHeight: 140
+    property real detailPanelWidth: Math.max(480, width - 490)
+    property var gridTiersData: []
+    property int _lastGridTiersRevision: -1
+    property int _lastGridColumns: -1
+    property int _appliedGridScrollReqId: 0
+    property var _activeScrollTarget: null
+    property bool _applyingGridScrollTarget: false
+    // Grid zoom: the card size is one of a few fixed steps chosen with Size [- | +] (GridChartCard keeps its
+    // 112x176 layout and is uniformly scaled). Resizing the window never changes the card size or the gap:
+    // the panel width only decides the column count, and rows stay left-aligned.
+    readonly property real gridBaseCardW: 112
+    readonly property real gridBaseCardH: 176
+    readonly property real gridBaseColSpacing: 12   // gap at scale 1.0 (scaled with the card, whole pixels)
+    readonly property real gridBaseRowSpacing: 14
+    // 0.85x .. 1.3x in even steps; default is index 3 (132px, 4th step).
+    readonly property var gridCardWidthSteps: [95.2, 108, 120.4, 132, 145.6]
+    readonly property int gridDefaultZoomStep: 3
+    function _nearestGridZoomStep(w) {
+        var best = gridDefaultZoomStep
+        var bestD = Infinity
+        for (var i = 0; i < gridCardWidthSteps.length; ++i) {
+            var d = Math.abs(gridCardWidthSteps[i] - Number(w))
+            if (d < bestD) { bestD = d; best = i }
+        }
+        return best
+    }
+    // Restored from settings in Component.onCompleted (the step table is not ready during property init).
+    property int gridZoomStep: gridDefaultZoomStep
+    property real _lastGridScale: -1
+    readonly property bool canGridZoomIn: gridZoomStep < gridCardWidthSteps.length - 1
+    readonly property bool canGridZoomOut: gridZoomStep > 0
+
+    function _setGridZoomStep(step) {
+        var v = Math.max(0, Math.min(gridCardWidthSteps.length - 1, step))
+        if (v === gridZoomStep) return
+        gridZoomStep = v
+        if (settingsHandler && typeof settingsHandler.setGridCardWidth === "function") {
+            settingsHandler.setGridCardWidth(gridCardWidthSteps[v])
+        }
+        refreshGridData()
+    }
+    function gridZoomIn() { _setGridZoomStep(gridZoomStep + 1) }
+    function gridZoomOut() { _setGridZoomStep(gridZoomStep - 1) }
+
+    property var gridLayoutMetrics: ({
+        columns: 4,
+        scale: 1,
+        dPositions: [0],
+        totalContentHeight: 230,
+        cardW: 112,
+        cardH: 176,
+        colSpacing: 12,
+        rowSpacing: 14,
+        topPad: 14,
+        leftPad: 16,
+        tailGap: 18,
+        headerH: 36,
+        minSection: 230
+    })
+
+    readonly property int activeGridGroupIndex: {
+        if (!isGridMode || !gridTiersData || gridTiersData.length === 0) return -1
+        var glv = gridListViewItem
+        if (glv && glv.activeGroupIndex !== undefined && glv.tierCount === gridTiersData.length) {
+            return Math.max(0, Math.min(gridTiersData.length - 1, Number(glv.activeGroupIndex)))
+        }
+        var dArr = (gridLayoutMetrics && gridLayoutMetrics.dPositions) ? gridLayoutMetrics.dPositions : []
+        var maxK = Math.min(gridTiersData.length - 1, dArr.length - 1)
+        if (maxK < 0) return 0
+        var y = syncGridScrollY
+        var k = 0
+        for (var i = 0; i <= maxK; ++i) {
+            if (Number(dArr[i]) <= y + 0.5) {
+                k = i
+            } else {
+                break
+            }
+        }
+        return k
+    }
+
+    readonly property string activeGridPackName: {
+        if (!isPackGridView || !gridTiersData || activeGridGroupIndex < 0 || activeGridGroupIndex >= gridTiersData.length) {
+            return ""
+        }
+        var t = gridTiersData[activeGridGroupIndex]
+        if (t && t.pack && t.pack.name) return String(t.pack.name)
+        if (t && t.title) return String(t.title)
+        return ""
+    }
+
+    onActiveGridPackNameChanged: {
+        if (isPackGridView && activeGridPackName !== "" && statisticsHandler && typeof statisticsHandler.setActiveGridPackName === "function") {
+            statisticsHandler.setActiveGridPackName(activeGridPackName)
+        }
+    }
+
+    function _tierPackName(td) {
+        if (td && td.pack && td.pack.name) return String(td.pack.name)
+        return (td && td.title) ? String(td.title) : ""
+    }
+
+    function _findPackTierIndex(packName) {
+        var tiers = gridTiersData || []
+        var needleLower = String(packName || "").toLowerCase()
+        for (var i = 0; i < tiers.length; ++i) {
+            var pName = _tierPackName(tiers[i])
+            if (pName === packName || pName.toLowerCase() === needleLower) return i
+        }
+        return -1
+    }
+
+    // Finds a song's card in the current Grid layout: {tier, card, songDbId, difficulty, cardY} or null.
+    // difficulty < 0 matches any card of the song; packName limits the search to that Pack-Grid group;
+    // exact=false falls back to the song's first card when the wanted difficulty has no card.
+    function locateGridCard(songDbId, difficulty, packName, exact) {
+        var tiers = gridTiersData || []
+        var m = gridLayoutMetrics
+        var dArr = (m && m.dPositions) ? m.dPositions : []
+        if (tiers.length === 0 || dArr.length !== tiers.length + 1) return null
+        var sid = parseValidSongDbId(songDbId)
+        if (sid < 0) return null
+        var wantDiff = (difficulty !== undefined && difficulty !== null) ? Number(difficulty) : -1
+        var onlyTier = packName ? _findPackTierIndex(packName) : -1
+        if (packName && onlyTier < 0) return null
+        var found = null
+        var fallback = null
+        for (var ti = (onlyTier >= 0 ? onlyTier : 0); ti < tiers.length; ++ti) {
+            var charts = (tiers[ti] && tiers[ti].charts) ? tiers[ti].charts : []
+            for (var ci = 0; ci < charts.length; ++ci) {
+                var c = charts[ci]
+                if (!c || parseValidSongDbId(c.songDbId) !== sid) continue
+                if (!fallback) fallback = { tier: ti, card: ci, difficulty: Number(c.difficulty) }
+                if (wantDiff < 0 || Number(c.difficulty) === wantDiff) {
+                    found = { tier: ti, card: ci, difficulty: Number(c.difficulty) }
+                    break
+                }
+            }
+            if (found || onlyTier >= 0) break
+        }
+        var hit = found || (exact ? null : fallback)
+        if (!hit) return null
+        var cols = Math.max(1, Number(m.columns || 4))
+        var pitch = Number(m.cardH || 176) + Number(m.rowSpacing || 14)
+        hit.songDbId = sid
+        hit.cardY = Number(dArr[hit.tier]) + Number(m.topPad || 14) + Math.floor(hit.card / cols) * pitch
+        return hit
+    }
+
+    // ---- Selected-song highlight (hover look kept on one card until the pointer really moves onto a card) ----
+    property int gridHighlightSongDbId: -1
+    property int gridHighlightDifficulty: -1
+    property var _gridHighlightCursor: null
+
+    function setGridHighlight(songDbId, difficulty) {
+        gridHighlightSongDbId = Number(songDbId)
+        gridHighlightDifficulty = Number(difficulty)
+        _gridHighlightCursor = tabCursorHover.hovered ? Qt.point(tabCursorHover.point.scenePosition.x, tabCursorHover.point.scenePosition.y) : null
+    }
+
+    function clearGridHighlight() {
+        gridHighlightSongDbId = -1
+        gridHighlightDifficulty = -1
+        _gridHighlightCursor = null
+    }
+
+    // Highlight difficulty key: Chart-Grid cards are per difficulty, Song/Pack-Grid have one card per song.
+    function _highlightDiffFor(loc) {
+        return (statisticsHandler && statisticsHandler.displayMode === "chart") ? Number(loc.difficulty) : -1
+    }
+
+    function onGridCardHover(scenePos) {
+        if (gridHighlightSongDbId < 0) return
+        var c = _gridHighlightCursor
+        if (c && Math.abs(scenePos.x - c.x) <= 0.5 && Math.abs(scenePos.y - c.y) <= 0.5) return
+        clearGridHighlight()
+    }
+
+    HoverHandler {
+        id: tabCursorHover
+    }
+
+    // ---- Grid song detail (GRID_SUB_SONG): keep the opened song's card in place behind the page ----
+    readonly property bool gridSongDetailOpen: Boolean(isGridMode && statisticsHandler && !statisticsHandler.isGridDetailView && currentSong)
+    // {songDbId, difficulty}: the card the detail page stands for (difficulty -1 outside Chart-Grid)
+    property var gridTrackedCard: null
+    // Real card viewport height reported by StatisticsGridDetailView (0 until it is laid out)
+    property real gridViewportHeight: 0
+    onGridViewportHeightChanged: {
+        if (gridTrackedCard) Qt.callLater(statsRoot.reconcileGridTrackedCard)
+    }
+    property bool _reconcileAfterCrossfade: false
+    onIsDetailedViewCrossfadingChanged: {
+        if (!isDetailedViewCrossfading && _reconcileAfterCrossfade) {
+            _reconcileAfterCrossfade = false
+            reconcileGridTrackedCard()
+        }
+    }
+
+    // Read the handler directly: selectedItemChanged arrives before isGridDetailViewChanged updates the binding above.
+    function _isGridSongDetailNow() {
+        return Boolean(statisticsHandler && statisticsHandler.viewStyle === "grid" && !statisticsHandler.isGridDetailView && statisticsHandler.getSelectedItem())
+    }
+
+    function syncGridTrackedCard() {
+        if (!_isGridSongDetailNow()) {
+            gridTrackedCard = null
+            return
+        }
+        var song = statisticsHandler.getSelectedItem()
+        var sid = Number(song.songDbId)
+        var isChart = statisticsHandler.displayMode === "chart"
+        var diff = isChart ? Number(statisticsHandler.selectedDifficulty) : -1
+        var t = gridTrackedCard
+        if (!t || Number(t.songDbId) !== sid) {
+            clearGridHighlight()
+            gridTrackedCard = { songDbId: sid, difficulty: diff }
+        } else if (isChart && Number(t.difficulty) !== diff) {
+            // Difficulty changed inside the page: follow it only when that chart has a card.
+            if (locateGridCard(sid, diff, "", true)) {
+                gridTrackedCard = { songDbId: sid, difficulty: diff }
+            }
+        }
+        reconcileGridTrackedCard()
+    }
+
+    // After any Grid recalculation: close the page if its card is gone, or scroll (instantly, hidden) so the card stays in view.
+    function reconcileGridTrackedCard() {
+        var t = gridTrackedCard
+        if (!t || !_isGridSongDetailNow()) return
+        var tiers = gridTiersData || []
+        var m = gridLayoutMetrics
+        if (!m || !m.dPositions || m.dPositions.length !== tiers.length + 1) return
+        var loc = locateGridCard(Number(t.songDbId), Number(t.difficulty), "", true)
+        if (!loc) {
+            gridTrackedCard = null
+            Qt.callLater(function() {
+                if (statsRoot._isGridSongDetailNow()) statisticsHandler.returnToGridView()
+            })
+            return
+        }
+        var viewH = gridViewportHeight > 0 ? gridViewportHeight : Math.max(0, statsRoot.height - 150)
+        var cardH = Number(m.cardH || 176)
+        var y = syncGridScrollY
+        if (loc.cardY >= y && loc.cardY + cardH <= y + viewH) return
+        // The Grid stays visible while it fades out under the opening page: scroll once the fade is over.
+        if (isDetailedViewCrossfading) {
+            _reconcileAfterCrossfade = true
+            return
+        }
+        var ny = computeGridScrollYForTarget({ kind: "song", songDbId: loc.songDbId, difficulty: loc.difficulty })
+        if (ny < 0) return
+        _activeScrollTarget = null
+        _applyingGridScrollTarget = true
+        syncGridScrollY = ny
+        _applyingGridScrollTarget = false
+    }
+
+    function onGridBackRequested() {
+        var t = gridTrackedCard
+        var loc = t ? locateGridCard(Number(t.songDbId), Number(t.difficulty), "", true) : null
+        if (loc) setGridHighlight(loc.songDbId, _highlightDiffFor(loc))
+        gridTrackedCard = null
+    }
+
+    // A list-view group click is a deliberate move elsewhere: leave the detail page without a highlight.
+    function onGridGroupActivated(index) {
+        if (!_isGridSongDetailNow()) return
+        gridTrackedCard = null
+        statisticsHandler.returnToGridView()
+    }
+
+    function computeGridScrollYForTarget(target) {
+        if (!target || !statisticsHandler || statisticsHandler.viewStyle !== "grid") {
+            return -1
+        }
+        var tiers = gridTiersData || []
+        var m = gridLayoutMetrics
+        var dArr = (m && m.dPositions) ? m.dPositions : []
+        if (tiers.length === 0 || dArr.length !== tiers.length + 1) {
+            return -1
+        }
+        var rawY = -1
+        if (target.kind === "top") {
+            rawY = 0
+        } else if (target.kind === "pack") {
+            var needle = String(target.packName || "")
+            var needleLower = needle.toLowerCase()
+            for (var i = 0; i < tiers.length; ++i) {
+                var td = tiers[i]
+                var pName = (td && td.pack && td.pack.name) ? String(td.pack.name) : ((td && td.title) ? String(td.title) : "")
+                if (pName === needle || pName.toLowerCase() === needleLower) {
+                    rawY = Number(dArr[i])
+                    break
+                }
+            }
+        } else if (target.kind === "song") {
+            var wantDiff = (target.difficulty !== undefined && target.difficulty !== null) ? Number(target.difficulty) : -1
+            var loc = locateGridCard(Number(target.songDbId), wantDiff, String(target.packName || ""), false)
+            if (loc) {
+                var cols = Math.max(1, Number(m.columns || 4))
+                var row = Math.floor(loc.card / cols)
+                var dStart = Number(dArr[loc.tier])
+                var pitch = Number(m.cardH || 176) + Number(m.rowSpacing || 14)
+                rawY = (row === 0) ? dStart : (dStart + row * pitch)
+            } else if (target.packName) {
+                // Song is not in that pack group: land on the group top like a pack target.
+                var packTier = _findPackTierIndex(String(target.packName))
+                if (packTier >= 0) rawY = Number(dArr[packTier])
+            }
+        }
+        if (rawY < 0 || isNaN(rawY)) {
+            return -1
+        }
+        var lastD = (tiers.length > 0 && dArr.length >= tiers.length) ? Number(dArr[tiers.length - 1]) : 0
+        var totalH = (m && m.totalContentHeight !== undefined) ? Number(m.totalContentHeight) : 0
+        var viewH = Math.max(0, statsRoot.height - 150)
+        var maxScrollY = (tiers.length > 0 && viewH > 0) ? Math.max(0, totalH - viewH, lastD) : Math.max(0, lastD)
+        return Math.max(0, Math.min(maxScrollY, rawY))
+    }
+
+    function applyPendingGridScrollTarget(forceReapply) {
+        if (!statisticsHandler || statisticsHandler.viewStyle !== "grid") {
+            return
+        }
+        var target = statisticsHandler.pendingGridScrollTarget
+        if (!target || !target.reqId) {
+            return
+        }
+        var reqId = Number(target.reqId)
+        if (!forceReapply && reqId === statsRoot._appliedGridScrollReqId) {
+            return
+        }
+        var tiers = gridTiersData || []
+        var m = gridLayoutMetrics
+        if (!m || !m.dPositions || m.dPositions.length !== tiers.length + 1) {
+            return
+        }
+        var y = computeGridScrollYForTarget(target)
+        var isNewReq = reqId !== statsRoot._appliedGridScrollReqId
+        statsRoot._appliedGridScrollReqId = reqId
+        if (isNewReq) {
+            var hl = (target.kind === "song" && target.highlight)
+                ? locateGridCard(Number(target.songDbId), Number(target.difficulty), String(target.packName || ""), false)
+                : null
+            if (hl) setGridHighlight(hl.songDbId, _highlightDiffFor(hl))
+            else clearGridHighlight()
+        }
+        if (y < 0) {
+            statsRoot._activeScrollTarget = null
+            return
+        }
+        statsRoot._activeScrollTarget = target
+        statsRoot._applyingGridScrollTarget = true
+        statsRoot.syncGridScrollY = y
+        statsRoot._applyingGridScrollTarget = false
+    }
+
+    function refreshGridData() {
+        _refreshGridDataImpl()
+        reconcileGridTrackedCard()
+    }
+
+    function _refreshGridDataImpl() {
+        if (!statisticsHandler || statisticsHandler.viewStyle !== "grid") {
+            return
+        }
+        var topPad = 14
+        var leftPad = 16
+        var tailGap = 18
+        var headerH = 36
+        var minSection = statsRoot.gridDashboardHeight + 24
+        var cardW = gridCardWidthSteps[Math.max(0, Math.min(gridCardWidthSteps.length - 1, gridZoomStep))]
+        var scale = cardW / gridBaseCardW
+        var cardH = gridBaseCardH * scale
+        var colSpacing = Math.round(gridBaseColSpacing * scale)
+        var rowSpacing = gridBaseRowSpacing * scale
+        var availW = Math.max(cardW, detailPanelWidth - leftPad * 2)
+        var cols = Math.max(1, Math.floor((availW + colSpacing) / (cardW + colSpacing)))
+        var hasRev = (statisticsHandler.gridTiersRevision !== undefined && statisticsHandler.gridTiersRevision !== null)
+        var rev = hasRev ? Number(statisticsHandler.gridTiersRevision) : -1
+        if (hasRev && rev >= 0 && rev === _lastGridTiersRevision && cols === _lastGridColumns && Math.abs(scale - _lastGridScale) < 1e-4) {
+            statsRoot.applyPendingGridScrollTarget(false)
+            return
+        }
+        var needFetchTiers = (!hasRev || rev !== _lastGridTiersRevision || _lastGridTiersRevision < 0)
+        // Geometry-only change (zoom / resize): keep the viewport on the same group at the same relative offset.
+        var anchorK = -1
+        var anchorFrac = 0
+        if (!needFetchTiers && !statsRoot._activeScrollTarget) {
+            var oldD = (gridLayoutMetrics && gridLayoutMetrics.dPositions) ? gridLayoutMetrics.dPositions : []
+            var oy = statsRoot.syncGridScrollY
+            for (var ai = 0; ai + 1 < oldD.length; ++ai) {
+                if (Number(oldD[ai]) <= oy + 0.5) anchorK = ai
+                else break
+            }
+            if (anchorK >= 0) {
+                var oSpan = Number(oldD[anchorK + 1]) - Number(oldD[anchorK])
+                anchorFrac = oSpan > 0 ? Math.max(0, Math.min(1, (oy - Number(oldD[anchorK])) / oSpan)) : 0
+            }
+        }
+        var tiers = needFetchTiers
+            ? (statisticsHandler.gridTiers || [])
+            : (gridTiersData || [])
+        if (needFetchTiers && hasRev) {
+            rev = Number(statisticsHandler.gridTiersRevision)
+        }
+        var dPos = []
+        var curY = 0
+        for (var i = 0; i < tiers.length; ++i) {
+            dPos.push(curY)
+            var chartsArr = tiers[i] && tiers[i].charts ? tiers[i].charts : []
+            var cnt = Math.max(1, chartsArr.length)
+            var rows = Math.max(1, Math.ceil(cnt / cols))
+            var cardsH = rows * cardH + (rows - 1) * rowSpacing
+            var sectionH = Math.round(Math.max(minSection, topPad + cardsH + tailGap + headerH))
+            curY += sectionH
+        }
+        dPos.push(curY)
+        _lastGridTiersRevision = rev
+        _lastGridColumns = cols
+        _lastGridScale = scale
+        gridLayoutMetrics = {
+            columns: cols,
+            scale: scale,
+            dPositions: dPos,
+            totalContentHeight: Math.max(minSection, curY),
+            cardW: cardW,
+            cardH: cardH,
+            colSpacing: colSpacing,
+            rowSpacing: rowSpacing,
+            topPad: topPad,
+            leftPad: leftPad,
+            tailGap: tailGap,
+            headerH: headerH,
+            minSection: minSection
+        }
+        if (needFetchTiers) {
+            gridTiersData = tiers
+        }
+        var lastD = (tiers.length > 0 && dPos.length >= tiers.length) ? Number(dPos[tiers.length - 1]) : 0
+        var totalH = Math.max(minSection, curY)
+        var viewH = Math.max(0, statsRoot.height - 150)
+        var maxScrollY = (tiers.length > 0 && viewH > 0) ? Math.max(0, totalH - viewH, lastD) : 0
+        if (anchorK >= 0 && anchorK + 1 < dPos.length) {
+            var nSpan = Number(dPos[anchorK + 1]) - Number(dPos[anchorK])
+            statsRoot.syncGridScrollY = Math.max(0, Math.min(maxScrollY, Number(dPos[anchorK]) + anchorFrac * nSpan))
+        }
+        if (viewH > 0 && statsRoot.syncGridScrollY > maxScrollY) {
+            statsRoot.syncGridScrollY = maxScrollY
+        }
+        statsRoot.applyPendingGridScrollTarget(Boolean(statsRoot._activeScrollTarget))
+    }
+
+    // Coalesce live-resize bursts into one layout pass per event-loop turn; the pass itself is a no-op
+    // unless the column count changes (the gap is resolved locally by the detail view).
+    onDetailPanelWidthChanged: {
+        if (statisticsHandler && statisticsHandler.viewStyle === "grid") {
+            Qt.callLater(statsRoot.refreshGridData)
+        }
+    }
     property bool isDetailedViewCrossfading: false
     property bool isDeselectingPack: false
     property bool wasPackSelectedBeforeTransition: false
@@ -39,6 +536,38 @@ Item {
         return parseInt(v) || 0
     }
     readonly property var appWindow: ApplicationWindow.window
+    property bool _isBackgroundPrewarm: Boolean(appWindow && appWindow.currentTab !== 2)
+    property int _prewarmStep: _isBackgroundPrewarm ? 0 : 7
+    property bool songListModelReady: !_isBackgroundPrewarm || _prewarmStep >= 1
+    property int songListPrewarmStage: !_isBackgroundPrewarm ? 3 : Math.min(3, Math.max(0, _prewarmStep))
+    property bool slotAPrewarmed: !_isBackgroundPrewarm || _prewarmStep >= 4
+    property bool slotAPayloadReady: !_isBackgroundPrewarm || _prewarmStep >= 5
+    property bool slotBPrewarmed: !_isBackgroundPrewarm || _prewarmStep >= 6
+    property bool packDashboardPrewarmed: !_isBackgroundPrewarm || _prewarmStep >= 7 || isPackMode
+
+    Timer {
+        id: statsPrewarmStepTimer
+        interval: 35
+        repeat: true
+        onTriggered: {
+            if (statsRoot._prewarmStep < 7) {
+                statsRoot._prewarmStep += 1
+            }
+            if (statsRoot._prewarmStep >= 7) {
+                statsPrewarmStepTimer.stop()
+            }
+        }
+    }
+
+    Connections {
+        target: statsRoot.appWindow
+        function onCurrentTabChanged() {
+            if (statsRoot.appWindow && statsRoot.appWindow.currentTab === 2 && statsRoot._prewarmStep < 7) {
+                statsPrewarmStepTimer.stop()
+                statsRoot._prewarmStep = 7
+            }
+        }
+    }
     readonly property string titleFontFamily: (appWindow && appWindow.titleFontFamily)
         ? appWindow.titleFontFamily
         : ((typeof embeddedTitleFontFamily === "string" && embeddedTitleFontFamily.length > 0) ? embeddedTitleFontFamily : ((appWindow && appWindow.font && appWindow.font.family) ? appWindow.font.family : ((typeof embeddedBaseUiFontFamily === "string" && embeddedBaseUiFontFamily.length > 0) ? embeddedBaseUiFontFamily : "Segoe UI")))
@@ -191,16 +720,70 @@ Item {
     // Update list when handler data changes
     Connections {
         target: statisticsHandler
+        function onDisplayModeChanged() {
+            // A new item kind starts without a highlight; a List -> Grid entry re-arms it from its scroll target below.
+            statsRoot.clearGridHighlight()
+            if (statisticsHandler && statisticsHandler.viewStyle === "grid") {
+                if (!statsRoot.gridViewsLoaded) {
+                    statsRoot.gridViewsLoaded = true
+                }
+                // A different item kind (chart/song/pack) is a different list: start from the top.
+                if (statsRoot.lastGridKind !== statisticsHandler.displayMode) {
+                    if (statsRoot.lastGridKind !== "") {
+                        statsRoot.syncGridScrollY = 0
+                    }
+                    statsRoot.lastGridKind = statisticsHandler.displayMode
+                }
+                statsRoot.refreshGridData()
+                statsRoot.applyPendingGridScrollTarget(false)
+            }
+        }
+        function onGridTiersChanged() {
+            if (statisticsHandler && statisticsHandler.viewStyle === "grid") {
+                statsRoot.refreshGridData()
+                statsRoot.applyPendingGridScrollTarget(false)
+            }
+        }
+        function onGridScrollTargetChanged() {
+            if (statisticsHandler && statisticsHandler.viewStyle === "grid") {
+                statsRoot.refreshGridData()
+                statsRoot.applyPendingGridScrollTarget(false)
+            }
+        }
         function onDataChanged() {
             statsRoot.currentSong = statisticsHandler.getSelectedItem()
         }
         function onSelectedItemChanged() {
             statsRoot.currentSong = statisticsHandler.getSelectedItem()
+            statsRoot.syncGridTrackedCard()
+        }
+        function onIsGridDetailViewChanged() {
+            statsRoot.syncGridTrackedCard()
+        }
+    }
+
+    Component.onCompleted: {
+        if (settingsHandler && typeof settingsHandler.getGridCardWidth === "function") {
+            statsRoot.gridZoomStep = statsRoot._nearestGridZoomStep(Number(settingsHandler.getGridCardWidth()))
+        }
+        if (statisticsHandler && statisticsHandler.viewStyle === "grid") {
+            statsRoot.gridViewsLoaded = true
+            statsRoot.refreshGridData()
+        }
+        if (statsRoot._isBackgroundPrewarm) {
+            statsPrewarmStepTimer.start()
         }
     }
 
     Connections {
         target: settingsHandler
+        function onGridCardWidthChanged(width) {
+            var step = statsRoot._nearestGridZoomStep(width)
+            if (step !== statsRoot.gridZoomStep) {
+                statsRoot.gridZoomStep = step
+                statsRoot.refreshGridData()
+            }
+        }
         function onBestPotentialMarkChanged() {
             var v = settingsHandler ? settingsHandler.getBestPotentialMark() : "none"
             if (v === "none") statsRoot.bestPotentialMarkLimit = 0
@@ -232,8 +815,21 @@ Item {
             id: mainScroll // [1] 높이 참조를 위해 ID 부여
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AlwaysOff
             clip: true
             padding: isNarrow ? 20 : 40
+
+            // Outer scrolling stays off while the mobile (narrow) view is disabled.
+            // Without this, macOS trackpads rubber-band the whole tab even when content fits.
+            function _disableScroll() {
+                if (contentItem) {
+                    contentItem.interactive = false
+                    contentItem.boundsBehavior = Flickable.StopAtBounds
+                    if (contentItem.contentY !== 0) contentItem.contentY = 0
+                }
+            }
+            Component.onCompleted: _disableScroll()
+            onContentItemChanged: _disableScroll()
 
             ColumnLayout {
                 width: parent.width
@@ -270,8 +866,11 @@ Item {
                             height: listWrapper.height
                             width: 10
 
+                            readonly property var gridListTarget: statsRoot.gridListViewItem
+                            readonly property bool isGridTarget: statsRoot.isGridMode && gridListTarget !== null
+                            enabled: !(isGridTarget && statsRoot.gridSongDetailOpen)
                             readonly property var activeListView: {
-                                if (statisticsHandler && statisticsHandler.displayMode === "pack") {
+                                if (statsRoot.isPackMode) {
                                     if (statisticsHandler.currentPack && typeof packSongListView !== "undefined" && packSongListView.visible) {
                                         return packSongListView
                                     }
@@ -281,32 +880,53 @@ Item {
                             }
 
                             policy: ScrollBar.AlwaysOn
-                            size: activeListView ? activeListView.visibleArea.heightRatio : 1
+                            size: isGridTarget
+                                ? (gridListTarget.leftContentHeight > 0 ? Math.min(1.0, gridListTarget.height / gridListTarget.leftContentHeight) : 1.0)
+                                : (activeListView ? activeListView.visibleArea.heightRatio : 1)
 
                             Binding {
                                 target: listVerticalBar
                                 property: "position"
-                                value: listVerticalBar.activeListView ? listVerticalBar.activeListView.visibleArea.yPosition : 0
+                                value: listVerticalBar.isGridTarget
+                                    ? (listVerticalBar.gridListTarget.leftContentHeight > 0 ? (listVerticalBar.gridListTarget.leftOffset / listVerticalBar.gridListTarget.leftContentHeight) : 0)
+                                    : (listVerticalBar.activeListView ? listVerticalBar.activeListView.visibleArea.yPosition : 0)
                                 when: !listVerticalBar.pressed
                             }
 
                             onPositionChanged: {
-                                if (pressed && activeListView) activeListView.contentY = position * activeListView.contentHeight
+                                if (!pressed) return
+                                if (isGridTarget) {
+                                    gridListTarget.dragLeftTo(position * gridListTarget.leftContentHeight)
+                                } else if (activeListView) {
+                                    activeListView.contentY = position * activeListView.contentHeight
+                                }
                             }
 
-                            property bool showScrollbar: (activeListView && activeListView.moving) || hideTimer.running || listVerticalBar.hovered || listVerticalBar.pressed
+                            property bool showScrollbar: (!isGridTarget && activeListView && activeListView.moving) || hideTimer.running || listVerticalBar.hovered || listVerticalBar.pressed
                             hoverEnabled: true
                             active: true
 
                             Timer { id: hideTimer; interval: 1000 }
                             Connections {
-                                target: listVerticalBar.activeListView
+                                target: listVerticalBar.isGridTarget ? null : listVerticalBar.activeListView
                                 function onMovingChanged() {
                                     if (listVerticalBar.activeListView && !listVerticalBar.activeListView.moving) hideTimer.restart()
                                 }
                             }
+                            Connections {
+                                target: listVerticalBar.isGridTarget ? listVerticalBar.gridListTarget : null
+                                function onLeftOffsetChanged() {
+                                    if (listVerticalBar.isGridTarget) hideTimer.restart()
+                                }
+                            }
                             onPressedChanged: {
-                                if (!pressed && listVerticalBar.activeListView && !listVerticalBar.activeListView.moving) hideTimer.restart()
+                                if (!pressed) {
+                                    if (isGridTarget) {
+                                        hideTimer.restart()
+                                    } else if (listVerticalBar.activeListView && !listVerticalBar.activeListView.moving) {
+                                        hideTimer.restart()
+                                    }
+                                }
                             }
 
                             opacity: showScrollbar ? 1.0 : 0.0
@@ -342,8 +962,7 @@ Item {
                             visible: diffInfo ? Boolean(diffInfo.showInsMark) : false
 
                             DiamondMark {
-                                x: Math.round((parent.width - width) / 2)
-                                y: Math.round((parent.height - height) / 2)
+                                anchors.centerIn: parent
                                 size: 8
                                 filled: Boolean(insMarkArea.diffInfo && insMarkArea.diffInfo.insActive)
                                 color: Theme.diffIns
@@ -385,12 +1004,15 @@ Item {
                             
                             // Controls Row: Mode Switcher + Integrated Sort
                             RowLayout {
+                                id: listControlsRow
+                                objectName: "listControlsRow"
                                 Layout.fillWidth: true
-                                spacing: 10
+                                spacing: 0
                                 
-                                // Song/Chart/Pack Mode Switcher (Pack / Song / Chart)
+                                // Pack / Song / Chart Mode Switcher
                                 Rectangle {
-                                    Layout.preferredWidth: 165
+                                    objectName: "displayModeSwitcher"
+                                    Layout.preferredWidth: 140
                                     Layout.preferredHeight: 32
                                     radius: 6
                                     color: Theme.bgButton
@@ -398,7 +1020,7 @@ Item {
                                     RowLayout {
                                         anchors.fill: parent
                                         spacing: 0
-                                        
+
                                         Rectangle {
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
@@ -469,12 +1091,51 @@ Item {
                                         }
                                     }
                                 }
-                                
+
+                                Item { Layout.fillWidth: true }
+
+                                // Shared List / Grid view toggle
+                                Rectangle {
+                                    id: viewStyleToggle
+                                    objectName: "viewStyleToggle"
+                                    Layout.preferredWidth: 32
+                                    Layout.preferredHeight: 32
+                                    radius: 6
+                                    enabled: Boolean(statisticsHandler && statisticsHandler.isGridAvailable)
+                                    opacity: enabled ? 1.0 : 0.4
+                                    color: viewStyleMouse.containsMouse ? Theme.bgHover : Theme.bgButton
+                                    border.width: 0
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: statsRoot.isGridMode ? "▦" : "≡"
+                                        font.pixelSize: statsRoot.isGridMode ? 13 : 15
+                                        color: viewStyleMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                    }
+
+                                    MouseArea {
+                                        id: viewStyleMouse
+                                        objectName: "viewStyleMouse"
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: {
+                                            if (!statisticsHandler) return
+                                            if (statsRoot.isGridMode) {
+                                                statisticsHandler.setViewStyle("list")
+                                            } else {
+                                                statisticsHandler.setViewStyle("grid")
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Item { Layout.fillWidth: true }
                                 
                                 // Center: Heart Filter Button (Option A)
                                 Rectangle {
                                     id: heartFilterButton
+                                    objectName: "heartFilterButton"
                                     Layout.preferredWidth: 32
                                     Layout.preferredHeight: 32
                                     radius: 6
@@ -507,20 +1168,30 @@ Item {
                                 // Integrated Sort Dropdown & Direction Toggle
                                 Basic.ComboBox {
                                     id: sortCombo
+                                    objectName: "sortCombo"
                                     Layout.preferredWidth: 120
                                     Layout.preferredHeight: 32
-                                    model: ["Title", "Score", "Potential", "MAX", "Total Play", "This Year Play", "Recent", "Level (BP)", "S-BP", "P-BP", "Notes", "BPM", "Length", "Version"]
+                                    readonly property var standardModel: ["Title", "Score", "Potential", "MAX", "Total Play", "This Year Play", "Recent", "Level (BP)", "S-BP", "P-BP", "Notes", "BPM", "Length", "Version"]
+                                    readonly property var standardSortModes: ["title", "score", "potential", "max", "total_play_count", "this_year_play_count", "recent_played", "level", "s_bp", "perceived_bp", "note_count", "bpm", "length", "version"]
+                                    readonly property var gridModel: ["Title", "Score", "Potential", "Recent", "Level", "BP", "S-BP", "P-BP", "Version"]
+                                    readonly property var gridSortModes: ["title", "score", "potential", "recent_played", "level", "bp", "s_bp", "perceived_bp", "version"]
 
-                                    property var sortModes: ["title", "score", "potential", "max", "total_play_count", "this_year_play_count", "recent_played", "level", "s_bp", "perceived_bp", "note_count", "bpm", "length", "version"]
+                                    model: statsRoot.usesGridSortList ? gridModel : standardModel
+
+                                    property var sortModes: statsRoot.usesGridSortList ? gridSortModes : standardSortModes
+                                    onModelChanged: {
+                                        syncIndexFromHandler()
+                                        updateMaxModelTextWidth()
+                                    }
                                     
                                     function syncIndexFromHandler() {
                                         if (!statisticsHandler) return
-                                        var idx = sortModes.indexOf(statisticsHandler.sortMode)
+                                        var activeSortModes = statsRoot.usesGridSortList ? gridSortModes : standardSortModes
+                                        var idx = activeSortModes.indexOf(statisticsHandler.sortMode)
                                         if (idx !== -1) {
                                             currentIndex = idx
                                         } else {
                                             currentIndex = 0
-                                            statisticsHandler.setSortMode(sortModes[0])
                                         }
                                     }
 
@@ -530,24 +1201,56 @@ Item {
                                         function onDisplayModeChanged() { sortCombo.syncIndexFromHandler() }
                                     }
 
-                                    Component.onCompleted: syncIndexFromHandler()
+                                    Component.onCompleted: {
+                                        syncIndexFromHandler()
+                                        updateMaxModelTextWidth()
+                                    }
 
                                     onActivated: (index) => {
-                                        if (statisticsHandler && index >= 0 && index < sortModes.length) {
-                                            statisticsHandler.setSortMode(sortModes[index])
+                                        if (!statisticsHandler) return
+                                        var activeSortModes = statsRoot.usesGridSortList ? gridSortModes : standardSortModes
+                                        if (index >= 0 && index < activeSortModes.length) {
+                                            statisticsHandler.setSortMode(activeSortModes[index])
                                         }
                                     }
 
+                                    property real maxModelTextWidth: 0
+
+                                    TextMetrics {
+                                        id: sortLongestTextMetrics
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    function updateMaxModelTextWidth() {
+                                        var m = sortCombo.model || []
+                                        var maxW = 0
+                                        for (var i = 0; i < m.length; ++i) {
+                                            sortLongestTextMetrics.text = String(m[i] || "")
+                                            var w = Math.ceil(Math.max(sortLongestTextMetrics.advanceWidth, sortLongestTextMetrics.boundingRect.width))
+                                            if (w > maxW) {
+                                                maxW = w
+                                            }
+                                        }
+                                        sortCombo.maxModelTextWidth = maxW
+                                    }
+
+                                    // 항목 좌우 패딩(20) + 텍스트-✓ 간격(8) + ✓ 폭(12) + 팝업 패딩(8) + 여유(4) = 52
+                                    readonly property real popupMinWidth: sortCombo.maxModelTextWidth + 52
+
                                     // Custom Styling
                                     background: Rectangle {
-                                        color: parent.hovered ? Theme.bgHover : Theme.bgButton
-                                        radius: 6
+                                        color: sortCombo.hovered ? Theme.dropdownFieldBgHover : Theme.dropdownFieldBg
+                                        border.width: 1
+                                        border.color: sortCombo.popup.visible ? Theme.dropdownFieldBorderOpen : Theme.dropdownFieldBorder
+                                        radius: 8
                                     }
                                     
                                     contentItem: Text {
                                         text: parent.displayText
                                         font.pixelSize: 12
-                                        color: Theme.textSecondary
+                                        font.weight: Font.DemiBold
+                                        color: Theme.dropdownText
                                         verticalAlignment: Text.AlignVCenter
                                         elide: Text.ElideNone
                                         leftPadding: 10
@@ -560,7 +1263,7 @@ Item {
                                         y: (sortCombo.height - height) / 2
                                         width: 24
                                         height: 24
-                                        radius: 4
+                                        radius: 6
                                         color: sortArrowMouse.containsMouse ? Theme.bgSelected : "transparent"
 
                                         Text {
@@ -588,40 +1291,81 @@ Item {
                                     }
 
                                     delegate: ItemDelegate {
-                                        width: sortCombo.width
-                                        height: 32 // Fixed height for consistency
-                                        
-                                        contentItem: Text {
-                                            text: modelData
-                                            color: Theme.textPrimary
-                                            font.pixelSize: 12
-                                            elide: Text.ElideRight
-                                            verticalAlignment: Text.AlignVCenter
-                                            leftPadding: 8
+                                        id: sortDelegateItem
+                                        width: ListView.view ? ListView.view.width : (Math.max(sortCombo.width, sortCombo.popupMinWidth) - 8)
+                                        height: 30
+                                        leftPadding: 10
+                                        rightPadding: 10
+                                        topPadding: 0
+                                        bottomPadding: 0
+                                        highlighted: sortCombo.highlightedIndex === index
+
+                                        readonly property bool isSelected: index === sortCombo.currentIndex
+
+                                        contentItem: RowLayout {
+                                            spacing: 8
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData
+                                                color: sortDelegateItem.isSelected ? Theme.dropdownItemSelectedText : Theme.dropdownText
+                                                font.pixelSize: 12
+                                                font.weight: sortDelegateItem.isSelected ? Font.DemiBold : Font.Normal
+                                                elide: Text.ElideRight
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+
+                                            Text {
+                                                visible: sortDelegateItem.isSelected
+                                                text: "✓"
+                                                color: Theme.dropdownItemSelectedText
+                                                font.pixelSize: 12
+                                                font.weight: Font.DemiBold
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
                                         }
                                         
                                         background: Rectangle {
-                                            // Add margins to background for floating feel inside popup
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 4
-                                            anchors.rightMargin: 4
-                                            color: parent.hovered || parent.highlighted ? Theme.bgSelected : "transparent" // Soft purple tint
-                                            radius: 4
+                                            radius: 6
+                                            color: sortDelegateItem.isSelected
+                                                ? Theme.dropdownItemSelectedBg
+                                                : ((sortDelegateItem.hovered || sortDelegateItem.highlighted) ? Theme.dropdownItemHoverBg : "transparent")
                                         }
                                     }
                                     
                                     popup: Popup {
                                         y: sortCombo.height + 4
-                                        width: sortCombo.width
-                                        implicitHeight: contentItem.implicitHeight + 10
-                                        padding: 5
+                                        width: Math.max(sortCombo.width, sortCombo.popupMinWidth)
+                                        implicitHeight: contentItem.implicitHeight + 8
+                                        padding: 4
+
+                                        function updatePopupX() {
+                                            var pw = Math.max(sortCombo.width, sortCombo.popupMinWidth)
+                                            var shiftLeft = false
+                                            var overlay = sortCombo.Overlay.overlay
+                                            if (overlay) {
+                                                var posInOverlay = sortCombo.mapToItem(overlay, 0, 0)
+                                                if (posInOverlay.x + pw > overlay.width) {
+                                                    shiftLeft = true
+                                                }
+                                            }
+                                            if (!shiftLeft && typeof songListContainer !== "undefined" && songListContainer) {
+                                                var posInPanel = sortCombo.mapToItem(songListContainer, 0, 0)
+                                                if (posInPanel.x + pw > songListContainer.width) {
+                                                    shiftLeft = true
+                                                }
+                                            }
+                                            x = shiftLeft ? (sortCombo.width - pw) : 0
+                                        }
+
+                                        onAboutToShow: updatePopupX()
                                         
                                         enter: Transition {
-                                            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 100 }
-                                            NumberAnimation { property: "y"; from: sortCombo.height; to: sortCombo.height + 4; duration: 100; easing.type: Easing.OutQuad }
+                                            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutQuad }
+                                            NumberAnimation { property: "y"; from: sortCombo.height; to: sortCombo.height + 4; duration: 120; easing.type: Easing.OutQuad }
                                         }
                                         exit: Transition {
-                                            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 100 }
+                                            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 80 }
                                         }
                                         
                                         contentItem: ListView {
@@ -632,11 +1376,27 @@ Item {
                                             interactive: false // Disable scrolling
                                         }
                                         
-                                        background: Rectangle {
-                                            color: Theme.bgCard
-                                            border.color: Theme.borderCard
-                                            border.width: 1
-                                            radius: 8
+                                        background: Item {
+                                            Rectangle {
+                                                id: sortPopupBgRect
+                                                anchors.fill: parent
+                                                color: Theme.dropdownPopupBg
+                                                border.color: Theme.dropdownPopupBorder
+                                                border.width: 1
+                                                radius: 10
+                                                visible: false
+                                            }
+
+                                            MultiEffect {
+                                                source: sortPopupBgRect
+                                                anchors.fill: sortPopupBgRect
+                                                shadowEnabled: true
+                                                shadowHorizontalOffset: 0
+                                                shadowVerticalOffset: 4
+                                                blurMax: 32
+                                                shadowBlur: 0.375
+                                                shadowColor: Theme.dropdownShadow
+                                            }
                                         }
                                     }
                                 }
@@ -648,9 +1408,15 @@ Item {
                                 Layout.fillWidth: true
 
                                 Text {
+                                    objectName: "filterCountText"
                                     text: {
                                         var mode = statisticsHandler ? statisticsHandler.displayMode : "song"
-                                        if (mode === "pack") {
+                                        if (statsRoot.isGridMode) {
+                                            var gCnt = statisticsHandler ? statisticsHandler.gridItemCount : 0
+                                            if (mode === "pack") return gCnt + (gCnt === 1 ? " pack" : " packs")
+                                            if (mode === "song") return gCnt + (gCnt === 1 ? " song" : " songs")
+                                            return gCnt + (gCnt === 1 ? " chart" : " charts")
+                                        } else if (mode === "pack") {
                                             return packListView.count + (packListView.count === 1 ? " pack" : " packs")
                                         } else if (mode === "chart") {
                                             return songListView.count + (songListView.count === 1 ? " chart" : " charts")
@@ -880,15 +1646,25 @@ Item {
                             Item {
                                 id: listWrapper
                                 Layout.fillWidth: true; Layout.fillHeight: true
+                                onYChanged: statsRoot.gridTopCoverHeight = songListContentLayout.y + listWrapper.y
+                                Component.onCompleted: {
+                                    statsRoot.listWrapperRef = listWrapper
+                                    statsRoot.gridTopCoverHeight = songListContentLayout.y + listWrapper.y
+                                }
 
                                 ListView {
                                     id: songListView
                                     objectName: "songListView"
-                                    anchors.fill: parent
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    height: statsRoot.songListPrewarmStage >= 3
+                                        ? parent.height
+                                        : (statsRoot.songListPrewarmStage === 2 ? Math.min(parent.height, 440) : Math.min(parent.height, 180))
                                     // lists items expanded to full width (no margin)
                                     clip: true
-                                    visible: !(statisticsHandler && statisticsHandler.displayMode === "pack")
-                                    model: statisticsHandler ? statisticsHandler.listModel : null
+                                    visible: !(statisticsHandler && (statisticsHandler.displayMode === "pack" || statisticsHandler.viewStyle === "grid"))
+                                    model: (statsRoot.songListModelReady && statisticsHandler) ? statisticsHandler.listModel : null
                                     spacing: 8
                                     
                                     delegate: listDelegate
@@ -912,7 +1688,7 @@ Item {
                                     clip: true
                                     visible: statsRoot.isPackMode && !statsRoot.isPackSelected
                                     interactive: !statsRoot.isPackSelected
-                                    model: statisticsHandler ? statisticsHandler.packItems : (statsHandler ? statsHandler.packItems : null)
+                                    model: statisticsHandler ? statisticsHandler.packItems : null
                                     spacing: 8
 
                                     delegate: packDelegate
@@ -985,6 +1761,7 @@ Item {
                                     // Fixed Top Pack Header Card (Click to return to pack list)
                                     Rectangle {
                                         id: selectedPackHeaderCard
+                                        objectName: "selectedPackHeaderCard"
                                         anchors.top: parent.top
                                         anchors.left: parent.left
                                         anchors.right: parent.right
@@ -992,9 +1769,12 @@ Item {
                                         radius: 10
                                         property bool isChildHovered: false
                                         readonly property bool isItemHovered: selectedPackHeaderMouse.containsMouse || isChildHovered
-                                        color: isItemHovered ? Theme.bgItemHover : Theme.bgSelected
+                                        readonly property string pc: (pItem && (pItem.pack_color || pItem.color)) ? String(pItem.pack_color || pItem.color) : ""
+                                        color: isItemHovered
+                                            ? (pc ? Theme.mixColor(Theme.packSelectedBody(pc), Theme.packSelectedBand(pc), 0.35) : Theme.bgItemHover)
+                                            : (pc ? Theme.packSelectedBody(pc) : Theme.bgSelected)
                                         border.width: 1
-                                        border.color: Theme.borderSelected
+                                        border.color: pc ? Theme.packHeaderLine(pc) : Theme.borderSelected
 
 
                                         property var pItem: {
@@ -1111,22 +1891,26 @@ Item {
                                                     z: 2
 
                                                     property bool isPackFav: Boolean(selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.isPackFavorite)
+                                                    // Uncategorized (no real pack) cannot be a favorite: no heart at all, not just a hidden one
+                                                    property bool canFavoritePack: Boolean(selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.isPackFavoritable !== false)
                                                     property bool showPackFav: isPackFav || selectedPackHeaderCard.isItemHovered
 
                                                     // Center: Expansion indicator ("▼")
                                                     Text {
                                                         id: selectedPackArrowText
+                                                        objectName: "selectedPackArrowText"
                                                         anchors.centerIn: parent
                                                         horizontalAlignment: Text.AlignHCenter
                                                         verticalAlignment: Text.AlignVCenter
                                                         text: "▼"
                                                         font.pixelSize: 11
-                                                        color: Theme.accent
+                                                        color: selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.accent
                                                     }
 
                                                     // Top: Pack Favorite Button (20x20, anchored above arrow)
                                                     Rectangle {
                                                         id: selectedPackFavBtn
+                                                        visible: parent.canFavoritePack
                                                         width: 20
                                                         height: 20
                                                         radius: 10
@@ -1167,20 +1951,22 @@ Item {
                                                     spacing: 2
 
                                                     Text {
+                                                        objectName: "selectedPackNameText"
                                                         Layout.fillWidth: true
                                                         text: (selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.name) ? selectedPackHeaderCard.pItem.name : ""
                                                         font.family: statsRoot.titleFontFamily
                                                         font.bold: true
                                                         font.pixelSize: 13
-                                                        color: Theme.textPrimary
+                                                        color: selectedPackHeaderCard.pc ? Theme.packHeaderInk(selectedPackHeaderCard.pc) : Theme.textPrimary
                                                         elide: Text.ElideRight
                                                     }
 
                                                     Text {
+                                                        objectName: "selectedPackSubCountText"
                                                         Layout.fillWidth: true
                                                         text: selectedPackHeaderCard.pItem ? ((selectedPackHeaderCard.pItem.song_count || 0) + " songs • " + (selectedPackHeaderCard.pItem.chart_count || 0) + " charts") : ""
                                                         font.pixelSize: 11
-                                                        color: Theme.textMuted
+                                                        color: selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted
                                                         elide: Text.ElideRight
                                                     }
                                                 }
@@ -1205,6 +1991,7 @@ Item {
                                                 // ==========================================
                                                 Rectangle {
                                                     id: selectedPackRepCapsule
+                                                    objectName: "selectedPackRepCapsule"
                                                     visible: selectedPackRightArea.hasRepSong
                                                     anchors.right: parent.right
                                                     anchors.top: parent.top
@@ -1212,8 +1999,8 @@ Item {
                                                     implicitWidth: selectedRepSongRow.implicitWidth + 10
                                                     implicitHeight: selectedRepSongRow.implicitHeight + 4
                                                     radius: 5
-                                                    color: Theme.bgCapsule
-                                                    border.width: 1
+                                                    color: selectedPackHeaderCard.pc ? Theme.packSelectedVersionBg(selectedPackHeaderCard.pc) : Theme.bgCapsule
+                                                    border.width: selectedPackHeaderCard.pc ? 0 : 1
                                                     border.color: Theme.borderSubtle
 
                                                     RowLayout {
@@ -1227,11 +2014,14 @@ Item {
                                                             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
 
                                                             Text {
+                                                                objectName: "selectedPackRepValueText"
                                                                 Layout.alignment: Qt.AlignRight
                                                                 text: (selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.top_representative) ? (selectedPackHeaderCard.pItem.top_representative.value_str || "") : ""
                                                                 font.bold: true
                                                                 font.pixelSize: 12
-                                                                color: (selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.top_representative && selectedPackHeaderCard.pItem.top_representative.is_max) ? Theme.maxHighlight : Theme.listValue
+                                                                color: (selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.top_representative && selectedPackHeaderCard.pItem.top_representative.is_max)
+                                                                    ? Theme.maxHighlight
+                                                                    : (selectedPackHeaderCard.pc ? Theme.packHeaderInk(selectedPackHeaderCard.pc) : Theme.listValue)
                                                             }
 
                                                             Text {
@@ -1281,13 +2071,14 @@ Item {
 
                                                     Text {
                                                         id: selectedPackCountsText
+                                                        objectName: "selectedPackCountsText"
                                                         anchors.right: parent.right
                                                         anchors.verticalCenter: parent.verticalCenter
                                                         anchors.verticalCenterOffset: 2.5
                                                         textFormat: Text.StyledText
                                                         font.bold: true
                                                         font.pixelSize: 11
-                                                        text: selectedPackHeaderCard.pItem ? ("<font color='" + Theme.clearFullRecall + "'>" + (selectedPackHeaderCard.pItem.frpm_count || 0) + "</font><font color='" + Theme.textMuted + "'> - </font><font color='" + Theme.clearComplete + "'>" + (selectedPackHeaderCard.pItem.clr_count || 0) + "</font><font color='" + Theme.textMuted + "'> - </font><font color='" + Theme.textMuted + "'>" + (selectedPackHeaderCard.pItem.all_count || 0) + "</font>") : ""
+                                                        text: selectedPackHeaderCard.pItem ? ("<font color='" + Theme.clearFullRecall + "'>" + (selectedPackHeaderCard.pItem.frpm_count || 0) + "</font><font color='" + (selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted) + "'> - </font><font color='" + Theme.clearComplete + "'>" + (selectedPackHeaderCard.pItem.clr_count || 0) + "</font><font color='" + (selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted) + "'> - </font><font color='" + Theme.packAllCountColor(selectedPackHeaderCard.pc) + "'>" + (selectedPackHeaderCard.pItem.all_count || 0) + "</font>") : ""
                                                     }
                                                 }
 
@@ -1303,19 +2094,21 @@ Item {
                                                     spacing: 2
 
                                                     Text {
+                                                        objectName: "selectedPackDisplayValueText"
                                                         Layout.alignment: Qt.AlignRight
                                                         text: (selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.displayValue) ? selectedPackHeaderCard.pItem.displayValue : ""
                                                         font.bold: true
                                                         font.pixelSize: 13
-                                                        color: Theme.listValue
+                                                        color: selectedPackHeaderCard.pc ? Theme.packHeaderInk(selectedPackHeaderCard.pc) : Theme.listValue
                                                     }
 
                                                     Text {
+                                                        objectName: "selectedPackDisplayCountsText"
                                                         Layout.alignment: Qt.AlignRight
                                                         textFormat: Text.StyledText
                                                         font.bold: true
                                                         font.pixelSize: 11
-                                                        text: selectedPackHeaderCard.pItem ? ("<font color='" + Theme.clearFullRecall + "'>" + (selectedPackHeaderCard.pItem.frpm_count || 0) + "</font><font color='" + Theme.textMuted + "'> - </font><font color='" + Theme.clearComplete + "'>" + (selectedPackHeaderCard.pItem.clr_count || 0) + "</font><font color='" + Theme.textMuted + "'> - </font><font color='" + Theme.textMuted + "'>" + (selectedPackHeaderCard.pItem.all_count || 0) + "</font>") : ""
+                                                        text: selectedPackHeaderCard.pItem ? ("<font color='" + Theme.clearFullRecall + "'>" + (selectedPackHeaderCard.pItem.frpm_count || 0) + "</font><font color='" + (selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted) + "'> - </font><font color='" + Theme.clearComplete + "'>" + (selectedPackHeaderCard.pItem.clr_count || 0) + "</font><font color='" + (selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted) + "'> - </font><font color='" + Theme.packAllCountColor(selectedPackHeaderCard.pc) + "'>" + (selectedPackHeaderCard.pItem.all_count || 0) + "</font>") : ""
                                                     }
                                                 }
 
@@ -1324,13 +2117,14 @@ Item {
                                                 // ==========================================
                                                 Text {
                                                     id: selectedPackStandaloneCountsText
+                                                    objectName: "selectedPackStandaloneCountsText"
                                                     visible: !selectedPackRightArea.hasRepSong && !selectedPackRightArea.hasDisplayVal
                                                     anchors.right: parent.right
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     textFormat: Text.StyledText
                                                     font.bold: true
                                                     font.pixelSize: 13
-                                                    text: selectedPackHeaderCard.pItem ? ("<font color='" + Theme.clearFullRecall + "'>" + (selectedPackHeaderCard.pItem.frpm_count || 0) + "</font><font color='" + Theme.textMuted + "'> - </font><font color='" + Theme.clearComplete + "'>" + (selectedPackHeaderCard.pItem.clr_count || 0) + "</font><font color='" + Theme.textMuted + "'> - </font><font color='" + Theme.textMuted + "'>" + (selectedPackHeaderCard.pItem.all_count || 0) + "</font>") : ""
+                                                    text: selectedPackHeaderCard.pItem ? ("<font color='" + Theme.clearFullRecall + "'>" + (selectedPackHeaderCard.pItem.frpm_count || 0) + "</font><font color='" + (selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted) + "'> - </font><font color='" + Theme.clearComplete + "'>" + (selectedPackHeaderCard.pItem.clr_count || 0) + "</font><font color='" + (selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted) + "'> - </font><font color='" + Theme.packAllCountColor(selectedPackHeaderCard.pc) + "'>" + (selectedPackHeaderCard.pItem.all_count || 0) + "</font>") : ""
                                                 }
                                             }
                                         }
@@ -1452,6 +2246,18 @@ Item {
                                                         packDetailStackContainer.opacity = 1.0
                                                     }
                                                 })
+                                            }
+                                        }
+                                    }
+
+                                    function onIsGridModeChanged() {
+                                        if (statsRoot.isGridMode) {
+                                            if (!statsRoot.gridViewsLoaded) {
+                                                statsRoot.gridViewsLoaded = true
+                                            }
+                                            var glv = statsRoot.gridListViewItem
+                                            if (glv && typeof glv.startEntryFadeIn === "function") {
+                                                glv.startEntryFadeIn()
                                             }
                                         }
                                     }
@@ -1636,7 +2442,7 @@ Item {
                                                     anchors.bottom: songIndexText.top
                                                     anchors.bottomMargin: 2
                                                     opacity: parent.showSongFav ? 1.0 : 0.0
-                                                    property bool effectiveFav: songFavMouse.pressed ? !rowModel.isSongFavorite : rowModel.isSongFavorite
+                                                    property bool effectiveFav: songFavMouse.pressed ? !Boolean(rowModel.isSongFavorite) : Boolean(rowModel.isSongFavorite)
                                                     color: (songFavMouse.containsMouse && !songFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
                                                     Text {
@@ -1655,8 +2461,9 @@ Item {
                                                         onExited: isChildHovered = false
                                                         onClicked: (mouse) => {
                                                             mouse.accepted = true
-                                                            if (statisticsHandler && rowModel.arcaeaId) {
-                                                                statisticsHandler.toggleSongFavorite(rowModel.arcaeaId)
+                                                            var sid = statsRoot.parseValidSongDbId(rowModel.songDbId)
+                                                            if (statisticsHandler && sid >= 0) {
+                                                                statisticsHandler.toggleSongFavorite(sid)
                                                             }
                                                         }
                                                     }
@@ -1884,14 +2691,14 @@ Item {
                                                             Rectangle {
                                                                 id: chartFavBtn
                                                                 z: 2
-                                                                property bool showChartFav: (isRowSelected && modelData.isFavorite) || isItemHovered
+                                                                property bool showChartFav: Boolean((isRowSelected && modelData.isFavorite) || isItemHovered)
                                                                 visible: showChartFav
                                                                 width: visible ? 13 : 0
                                                                 height: 13
                                                                 radius: 6.5
                                                                 anchors.verticalCenter: parent.verticalCenter
                                                                 clip: true
-                                                                property bool effectiveFav: chartFavMouse.pressed ? !modelData.isFavorite : modelData.isFavorite
+                                                                property bool effectiveFav: chartFavMouse.pressed ? !Boolean(modelData.isFavorite) : Boolean(modelData.isFavorite)
                                                                 color: (chartFavMouse.containsMouse && !chartFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
                                                                 FavGlyph {
@@ -1924,7 +2731,7 @@ Item {
                                                         font.bold: true
                                                         font.pixelSize: 13
                                                         color: Theme.listValue
-                                                        visible: difficultyRow.isLevelSort
+                                                        visible: Boolean(difficultyRow.isLevelSort && rowModel && Number(rowModel.bp) > 0)
                                                     }
                                                 }
                                                 
@@ -1965,14 +2772,14 @@ Item {
                                                             Rectangle {
                                                                 id: singleChartFavItem
                                                                 z: 2
-                                                                property bool showSingleFav: rowModel.isChartFavorite || isItemHovered || isRowSelected
+                                                                property bool showSingleFav: Boolean(rowModel.isChartFavorite || isItemHovered || isRowSelected)
                                                                 visible: showSingleFav
                                                                 width: visible ? 13 : 0
                                                                 height: 13
                                                                 radius: 6.5
                                                                 anchors.verticalCenter: parent.verticalCenter
                                                                 clip: true
-                                                                property bool effectiveFav: singleChartFavMouse.pressed ? !rowModel.isChartFavorite : Boolean(rowModel && rowModel.isChartFavorite)
+                                                                property bool effectiveFav: singleChartFavMouse.pressed ? !Boolean(rowModel.isChartFavorite) : Boolean(rowModel.isChartFavorite)
                                                                 color: (singleChartFavMouse.containsMouse && !singleChartFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
                                                                 FavGlyph {
@@ -2035,7 +2842,7 @@ Item {
                                                         font.bold: true
                                                         font.pixelSize: 13
                                                         color: Theme.listValue
-                                                        visible: parent.isLevelSort
+                                                        visible: Boolean(parent.isLevelSort && rowModel && Number(rowModel.bp) > 0)
                                                         anchors.bottom: parent.bottom
                                                     }
                                                 }
@@ -2170,6 +2977,7 @@ Item {
 
                                                     property bool isSelected: statsRoot.isPackSelected && selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.id === packItem.id
                                                     property bool showPackFav: packItem.isPackFavorite || isSelected || isItemHovered
+                                                    property bool canFavoritePack: packItem.isPackFavoritable !== false
 
                                                     // Center: Index Number (11px, fixed vertical center position)
                                                     Text {
@@ -2185,6 +2993,7 @@ Item {
                                                     // Top: Pack Favorite Button (20x20, anchored above index)
                                                     Rectangle {
                                                         id: packFavBtn
+                                                        visible: parent.canFavoritePack
                                                         width: 20
                                                         height: 20
                                                         radius: 10
@@ -2498,9 +3307,9 @@ Item {
                                                         onExited: isChildHovered = false
                                                         onClicked: (mouse) => {
                                                             mouse.accepted = true
-                                                            var aid = songItemData ? (songItemData.arcaeaId || songItemData.id) : null
-                                                            if (statisticsHandler && aid) {
-                                                                statisticsHandler.toggleSongFavorite(aid)
+                                                            var sid = songItemData ? statsRoot.parseValidSongDbId(songItemData.songDbId) : -1
+                                                            if (statisticsHandler && sid >= 0) {
+                                                                statisticsHandler.toggleSongFavorite(sid)
                                                             }
                                                         }
                                                     }
@@ -2657,7 +3466,7 @@ Item {
                                                             spacing: 0
 
                                                             Text {
-                                                                text: (index > 0 && (function() { var l = songItemData.filteredDifficulties || []; var p = l[index - 1]; return Boolean(p && p.isFavorite) || isItemHovered })()) ? "/ " : " / "
+                                                                text: " / "
                                                                 font.pixelSize: parent.parent.parent.isStandaloneMode ? 13 : 11
                                                                 color: Theme.textFaint
                                                                 visible: index > 0
@@ -2717,7 +3526,7 @@ Item {
                                                                 radius: 6.5
                                                                 anchors.verticalCenter: parent.verticalCenter
                                                                 clip: true
-                                                                property bool effectiveFav: packChartFavMouse.pressed ? !modelData.isFavorite : modelData.isFavorite
+                                                                property bool effectiveFav: packChartFavMouse.pressed ? !Boolean(modelData.isFavorite) : Boolean(modelData.isFavorite)
                                                                 color: (packChartFavMouse.containsMouse && !packChartFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
                                                                 FavGlyph {
@@ -2751,7 +3560,7 @@ Item {
                                                         font.bold: true
                                                         font.pixelSize: 13
                                                         color: Theme.listValue
-                                                        visible: parent.parent.isLevelSort
+                                                        visible: Boolean(parent.parent.isLevelSort && songItemData && Number(songItemData.bp) > 0)
                                                     }
                                                 }
                                             }
@@ -2764,7 +3573,11 @@ Item {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
                                                 if (statisticsHandler && statisticsHandler.currentPack) {
-                                                    statisticsHandler.selectPackSong(statisticsHandler.currentPack.id, songItemData.songDbId || songItemData.id)
+                                                    var sid = songItemData ? statsRoot.parseValidSongDbId(songItemData.songDbId) : -1
+                                                    var songRef = sid >= 0 ? sid : (songItemData ? songItemData.id : "")
+                                                    if (songRef !== undefined && songRef !== null && songRef !== "") {
+                                                        statisticsHandler.selectPackSong(statisticsHandler.currentPack.id, songRef)
+                                                    }
                                                 }
                                                 var narrow = (typeof statsRoot !== "undefined") ? Boolean(statsRoot.isNarrow) : false
                                                 if (narrow) {
@@ -2775,13 +3588,28 @@ Item {
                                     }
                                 }
                                 
+                                // 3. Grid Mode: Synchronized Sticky M1 Mini-Dashboard List View (lazy loaded via gridListViewLoader at root level)
+
                                 // Empty state
                                 Text {
                                     anchors.centerIn: parent
                                     text: "No songs found"
                                     color: Theme.textLight
                                     font.pixelSize: 14
-                                    visible: !statsRoot.isPackMode && songListView.count === 0
+                                    visible: !statsRoot.isPackMode && !statsRoot.isGridMode && songListView.count === 0
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: {
+                                        var mode = statisticsHandler ? statisticsHandler.displayMode : ""
+                                        if (mode === "pack") return "No packs found"
+                                        if (mode === "song") return "No songs found"
+                                        return "No charts found"
+                                    }
+                                    color: Theme.textLight
+                                    font.pixelSize: 14
+                                    visible: statsRoot.isGridMode && (!statisticsHandler || statisticsHandler.gridChartCount === 0)
                                 }
 
                                 Text {
@@ -2827,13 +3655,20 @@ Item {
             id: slotRoot
             anchors.fill: parent
 
-            property string viewType: "EMPTY_SONG" // "SONG_DETAIL", "PACK_SUB_SONG", "PACK_DASHBOARD", "EMPTY_SONG", "EMPTY_PACK"
+            property string viewType: "EMPTY_SONG" // "SONG_DETAIL", "PACK_SUB_SONG", "PACK_DASHBOARD", "GRID_VIEW", "GRID_SUB_SONG", "EMPTY_SONG", "EMPTY_PACK"
             property var payload: null
             property bool showBackToPack: false
+            property bool showBackToGrid: false
 
             function resetForNewSong() {
                 if (typeof songDetailView !== "undefined" && songDetailView) {
                     songDetailView.reset()
+                }
+            }
+
+            function ensureSongLoaded() {
+                if (typeof songDetailView !== "undefined" && songDetailView) {
+                    songDetailView.ensureLoaded()
                 }
             }
 
@@ -2849,7 +3684,7 @@ Item {
             readonly property bool wasInPackDetailViewBeforeDeselect: Boolean(detailedViewStackContainer && detailedViewStackContainer.wasInPackDetailViewBeforeDeselect)
 
             // 슬롯 로컬 프로퍼티들
-            readonly property var currentSong: (viewType === "SONG_DETAIL" || viewType === "PACK_SUB_SONG") ? payload : null
+            readonly property var currentSong: (viewType === "SONG_DETAIL" || viewType === "PACK_SUB_SONG" || viewType === "GRID_SUB_SONG") ? payload : null
             readonly property var currentPack: (viewType === "PACK_DASHBOARD") ? payload : null
 
             readonly property var difficultiesToShow: {
@@ -2896,11 +3731,33 @@ Item {
                     // [Pack Dashboard View]
                     ScrollView {
                         id: packDashboardScrollView
+                        objectName: "packDashboardScrollView"
                         anchors.fill: parent
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ScrollBar.vertical.policy: ScrollBar.AlwaysOff
                         clip: true
                         visible: slotRoot.viewType === "PACK_DASHBOARD"
+
+                        function _disableScroll() {
+                            if (contentItem) {
+                                contentItem.interactive = false
+                                contentItem.boundsBehavior = Flickable.StopAtBounds
+                                if (contentItem.contentY !== 0) contentItem.contentY = 0
+                            }
+                        }
+                        Component.onCompleted: _disableScroll()
+                        onContentItemChanged: _disableScroll()
+
+                        Connections {
+                            target: packDashboardScrollView.contentItem
+                            ignoreUnknownSignals: true
+                            function onContentYChanged() {
+                                if (packDashboardScrollView.contentItem && packDashboardScrollView.contentItem.contentY !== 0) {
+                                    packDashboardScrollView.contentItem.contentY = 0
+                                }
+                            }
+                        }
 
                         opacity: 1.0
 
@@ -2983,9 +3840,10 @@ Item {
                             // Content Column when currentPack is valid
                             ColumnLayout {
                                 id: packDashboardContentColumn
+                                objectName: "packDashboardContentColumn"
                                 Layout.fillWidth: true
-                                Layout.margins: isNarrow ? 12 : 20
-                                spacing: 16
+                                Layout.margins: 0
+                                spacing: 0
                                 visible: Boolean((statsRoot.isPackSelected || slotRoot.viewType === "PACK_DASHBOARD" || statsRoot.isDetailedViewCrossfading) && packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.id)
 
                                 opacity: 1.0
@@ -3027,13 +3885,27 @@ Item {
                                 }
 
 
-                                StatisticsPackDashboardView {
-                                    id: packDashboardView
+                                Loader {
+                                    id: packDashboardViewLoader
                                     Layout.fillWidth: true
-                                    currentPack: packDashboardScrollView.currentPack
-                                    isNarrow: statsRoot ? statsRoot.isNarrow : false
-                                    isDiffCramped: statsRoot ? statsRoot.isDiffCramped : false
-                                    statsRoot: statsRoot
+                                    asynchronous: statsRoot._isBackgroundPrewarm && !statsRoot.isPackMode && slotRoot.viewType !== "PACK_DASHBOARD"
+                                    active: statsRoot.packDashboardPrewarmed || statsRoot.isPackMode || slotRoot.viewType === "PACK_DASHBOARD"
+                                    // Pass the pack and viewport height through the Loader: inside the component,
+                                    // `packDashboardScrollView` resolves to StatisticsPackDashboardView's own
+                                    // same-named property (itself), not this ScrollView.
+                                    readonly property var dashboardPack: packDashboardScrollView.currentPack
+                                    readonly property real dashboardAvailableHeight: packDashboardScrollView.availableHeight > 0 ? packDashboardScrollView.availableHeight : packDashboardScrollView.height
+                                    sourceComponent: Component {
+                                        StatisticsPackDashboardView {
+                                            id: packDashboardView
+                                            width: packDashboardViewLoader.width
+                                            availableHeight: packDashboardViewLoader.dashboardAvailableHeight
+                                            currentPack: packDashboardViewLoader.dashboardPack
+                                            isNarrow: statisticsRootItem.isNarrow
+                                            isDiffCramped: statisticsRootItem.isDiffCramped
+                                            statsRoot: statisticsRootItem
+                                        }
+                                    }
                                 }
                         }
                     }
@@ -3044,7 +3916,7 @@ Item {
                     id: songDetailScrollView
                     anchors.fill: parent
                     contentWidth: availableWidth; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff; clip: true
-                    visible: slotRoot.viewType === "SONG_DETAIL" || slotRoot.viewType === "PACK_SUB_SONG"
+                    visible: slotRoot.viewType === "SONG_DETAIL" || slotRoot.viewType === "PACK_SUB_SONG" || slotRoot.viewType === "GRID_SUB_SONG"
 
                     property var currentSong: slotRoot.currentSong ? slotRoot.currentSong : ((detailedViewStackContainer.cachedLastSong) ? detailedViewStackContainer.cachedLastSong : statsRoot.currentSong)
 
@@ -3144,13 +4016,75 @@ Item {
                                     (typeof slotRoot !== 'undefined' && slotRoot && slotRoot.showBackToPack) ||
                                     (typeof detailedViewStackContainer !== 'undefined' && detailedViewStackContainer && (detailedViewStackContainer.isCrossfading || detailedViewStackContainer.isDeselectingPack) && detailedViewStackContainer.isReturningFromPackSubSong)
                                 )
-                                statsRoot: statsRoot
+                                showBackToGrid: Boolean(
+                                    (typeof slotRoot !== 'undefined' && slotRoot && slotRoot.showBackToGrid)
+                                )
+                                statsRoot: statisticsRootItem
                                 slotRoot: slotRoot
                                 detailedViewStackContainer: detailedViewStackContainer
-                                bestPotentialMarkLimit: statsRoot ? statsRoot.bestPotentialMarkLimit : 0
-                                isNarrow: statsRoot ? statsRoot.isNarrow : false
-                                isDiffCramped: statsRoot ? statsRoot.isDiffCramped : false
+                                bestPotentialMarkLimit: statisticsRootItem.bestPotentialMarkLimit
+                                isNarrow: statisticsRootItem.isNarrow
+                                isDiffCramped: statisticsRootItem.isDiffCramped
                             }
+
+                            // Not an inline handler: inside songDetailView, `statsRoot` resolves to its own property, not the root id.
+                            Connections {
+                                target: songDetailView
+                                function onBackToGridRequested() {
+                                    statsRoot.onGridBackRequested()
+                                }
+                            }
+                    }
+                }
+            }
+
+            // [Grid Detail View (placed after songDetailScrollView to preserve scrollviews[0..1] test contract)]
+            Loader {
+                id: gridDetailViewLoader
+                objectName: "gridDetailViewLoader"
+                anchors.fill: parent
+                active: statsRoot.gridViewsLoaded || slotRoot.viewType === "GRID_VIEW"
+                visible: slotRoot.viewType === "GRID_VIEW"
+                sourceComponent: Component {
+                    StatisticsGridDetailView {
+                        id: gridDetailView
+                        objectName: "gridDetailView"
+                        anchors.fill: parent
+                        visible: slotRoot.viewType === "GRID_VIEW"
+                        gridTiers: (slotRoot.viewType === "GRID_VIEW" && statisticsHandler) ? statsRoot.gridTiersData : []
+                        tierMetrics: statsRoot.gridLayoutMetrics
+                        canZoomIn: statsRoot.canGridZoomIn
+                        canZoomOut: statsRoot.canGridZoomOut
+                        onZoomInRequested: statsRoot.gridZoomIn()
+                        onZoomOutRequested: statsRoot.gridZoomOut()
+                        topCoverHeight: statsRoot.gridTopCoverHeight
+                        sharedScrollY: statsRoot.syncGridScrollY
+                        highlightSongDbId: statsRoot.gridHighlightSongDbId
+                        highlightDifficulty: statsRoot.gridHighlightDifficulty
+                        onCardHoverObserved: function(scenePos) {
+                            statsRoot.onGridCardHover(scenePos)
+                        }
+                        onScrollSynced: function(newY) {
+                            if (!statsRoot._applyingGridScrollTarget && Math.abs(newY - statsRoot.syncGridScrollY) > 0.5) {
+                                statsRoot._activeScrollTarget = null
+                            }
+                            statsRoot.syncGridScrollY = newY
+                        }
+                        onWidthChanged: {
+                            if (width > 100) {
+                                statsRoot.detailPanelWidth = width
+                            }
+                        }
+                        onCardViewportHeightChanged: {
+                            if (cardViewportHeight > 100) {
+                                statsRoot.gridViewportHeight = cardViewportHeight
+                            }
+                        }
+                        Component.onCompleted: {
+                            if (cardViewportHeight > 100) {
+                                statsRoot.gridViewportHeight = cardViewportHeight
+                            }
+                        }
                     }
                 }
             }
@@ -3198,7 +4132,7 @@ Item {
                         }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: (statisticsHandler && statisticsHandler.displayMode === "pack" && statisticsHandler.isPackDetailView) ? "Pack Detail" : "Song Detail"
+                            text: statsRoot.isPackDashboardTarget ? "Pack Detail" : "Song Detail"
                             font.bold: true
                             color: Theme.textPrimary
                             font.pixelSize: 16
@@ -3215,22 +4149,25 @@ Item {
                     Layout.fillHeight: true
                     clip: true
 
-                    // 6대 정규화된 뷰 타입 상수
+                    // 8대 정규화된 뷰 타입 상수 (Grid 뷰 및 Grid 곡 드릴다운 포함)
                     readonly property string viewSongDetail: "SONG_DETAIL"
                     readonly property string viewPackSubSong: "PACK_SUB_SONG"
                     readonly property string viewPackDashboard: "PACK_DASHBOARD"
+                    readonly property string viewGrid: "GRID_VIEW"
+                    readonly property string viewGridSubSong: "GRID_SUB_SONG"
                     readonly property string viewEmptySong: "EMPTY_SONG"
                     readonly property string viewEmptyChart: "EMPTY_CHART"
                     readonly property string viewEmptyPack: "EMPTY_PACK"
 
                     property int activeSlotIndex: 0 // 0: slotA, 1: slotB
                     property bool isCrossfading: false
+                    property bool _resyncAfterFade: false
                     onIsCrossfadingChanged: {
                         statsRoot.isDetailedViewCrossfading = isCrossfading
                     }
 
                     // 레거시 호환성 프로퍼티 (테스트 무결성 유지)
-                    readonly property bool isPackDashboardTarget: Boolean(statisticsHandler && statisticsHandler.displayMode === "pack" && statisticsHandler.isPackDetailView)
+                    readonly property bool isPackDashboardTarget: statsRoot.isPackDashboardTarget
                     property bool wasPackSelected: false
                     property bool wasSongSelected: Boolean(statsRoot.currentSong)
                     property bool wasPackSelectedBeforeTransition: wasPackSelected
@@ -3250,7 +4187,12 @@ Item {
                     function determineTargetViewType() {
                         if (!statisticsHandler) return viewEmptySong
                         var mode = statisticsHandler.displayMode
-                        if (mode === "pack") {
+                        if (statisticsHandler.viewStyle === "grid") {
+                            if (!statisticsHandler.isGridDetailView && statsRoot.currentSong) {
+                                return viewGridSubSong
+                            }
+                            return viewGrid
+                        } else if (mode === "pack") {
                             if (!statisticsHandler.isPackDetailView) {
                                 return viewPackSubSong
                             }
@@ -3266,7 +4208,7 @@ Item {
                     }
 
                     function determineTargetPayload(targetType) {
-                        if (targetType === viewSongDetail || targetType === viewPackSubSong) {
+                        if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
                             return statsRoot.currentSong
                         } else if (targetType === viewPackDashboard) {
                             return (statisticsHandler && statisticsHandler.currentPack && statisticsHandler.currentPack.id) ? statisticsHandler.currentPack : (detailedViewStackContainer.cachedLastPack || statsRoot.cachedLastPack)
@@ -3274,7 +4216,19 @@ Item {
                         return null
                     }
 
-                    function transitionTo(targetType, targetPayload, targetShowBackToPack) {
+                    function transitionTo(targetType, targetPayload, targetShowBackToPack, targetShowBackToGrid) {
+                        if (!statsRoot.slotAPrewarmed) {
+                            statsRoot.slotAPrewarmed = true
+                        }
+                        if (!statsRoot.slotAPayloadReady) {
+                            statsRoot.slotAPayloadReady = true
+                        }
+                        if (!statsRoot.slotBPrewarmed) {
+                            statsRoot.slotBPrewarmed = true
+                        }
+                        if (targetType === viewPackDashboard && !statsRoot.packDashboardPrewarmed) {
+                            statsRoot.packDashboardPrewarmed = true
+                        }
                         if (!slotA.item || !slotB.item) return
 
                         var curSlot = activeSlot
@@ -3282,15 +4236,24 @@ Item {
                         var curLoader = activeLoader
                         var nextLoader = inactiveLoader
 
-                        // Task D-3: PACK_SUB_SONG ↔ SONG_DETAIL 간 동일 악곡인 경우 인플레이스 전환
-                        if ((curSlot.viewType === viewPackSubSong && targetType === viewSongDetail) ||
-                            (curSlot.viewType === viewSongDetail && targetType === viewPackSubSong)) {
-                            var curSongId = curSlot.payload ? (curSlot.payload.songDbId || curSlot.payload.arcaeaId) : null
-                            var nextSongId = targetPayload ? (targetPayload.songDbId || targetPayload.arcaeaId) : null
-                            if (curSongId && nextSongId && curSongId === nextSongId) {
+                        // Task D-3: PACK_SUB_SONG ↔ SONG_DETAIL, GRID_SUB_SONG → SONG_DETAIL / PACK_SUB_SONG 간 동일 악곡인 경우 인플레이스 전환
+                        var isSameSongInPlacePair =
+                            (curSlot.viewType === viewPackSubSong && targetType === viewSongDetail) ||
+                            (curSlot.viewType === viewSongDetail && targetType === viewPackSubSong) ||
+                            (curSlot.viewType === viewGridSubSong && targetType === viewSongDetail) ||
+                            (curSlot.viewType === viewGridSubSong && targetType === viewPackSubSong)
+                        if (isSameSongInPlacePair) {
+                            var curSid = curSlot.payload ? statsRoot.parseValidSongDbId(curSlot.payload.songDbId) : -1
+                            var nextSid = targetPayload ? statsRoot.parseValidSongDbId(targetPayload.songDbId) : -1
+                            var curSongId = curSid >= 0 ? curSid : (curSlot.payload && curSlot.payload.arcaeaId ? curSlot.payload.arcaeaId : null)
+                            var nextSongId = nextSid >= 0 ? nextSid : (targetPayload && targetPayload.arcaeaId ? targetPayload.arcaeaId : null)
+                            if (curSongId !== null && nextSongId !== null && curSongId === nextSongId) {
                                 curSlot.viewType = targetType
                                 curSlot.showBackToPack = Boolean(targetShowBackToPack)
+                                curSlot.showBackToGrid = Boolean(targetShowBackToGrid)
                                 curSlot.payload = targetPayload
+                                wasPackSelected = Boolean(statisticsHandler && statisticsHandler.expandedPackIds && statisticsHandler.expandedPackIds.length > 0)
+                                wasSongSelected = Boolean(statsRoot.currentSong)
                                 return
                             }
                         }
@@ -3300,13 +4263,14 @@ Item {
                             nextSlot.viewType = targetType
                             nextSlot.payload = targetPayload
                             nextSlot.showBackToPack = Boolean(targetShowBackToPack)
+                            nextSlot.showBackToGrid = Boolean(targetShowBackToGrid)
                             return
                         }
 
                         // 새 악곡 상세로 진입하는 슬롯은 과거에 사용하던 다른 악곡의 썸네일 잔상을 선제 리셋
                         // (썸네일 다운로드 대기 중 '이전 이미지 유지' 동작이 엉뚱한 악곡의 잔상을 붙들지 않도록).
                         // 리셋 후 슬롯이 표시되는 시점의 onVisibleChanged -> ensureLoaded()가 target을 다시 로드한다.
-                        if (targetType === viewSongDetail || targetType === viewPackSubSong) {
+                        if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
                             if (typeof nextSlot.resetForNewSong === "function") {
                                 nextSlot.resetForNewSong()
                             }
@@ -3315,6 +4279,24 @@ Item {
                         // 신규 슬롯에 새 데이터 및 뷰타입 주입
                         nextSlot.viewType = targetType
                         nextSlot.payload = targetPayload
+                        if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
+                            if (typeof nextSlot.ensureSongLoaded === "function") {
+                                nextSlot.ensureSongLoaded()
+                            }
+                        }
+
+                        // [Back to Grid 규칙 A 확장]
+                        // 규칙 A-Grid: Grid 대시보드 ➔ Grid내 곡정보 진입 시 200px 상태에서 시작하여 140ms 확장 애니메이션 발화
+                        if (curSlot.viewType === viewGrid && targetType === viewGridSubSong) {
+                            nextSlot.showBackToGrid = false
+                            Qt.callLater(function() {
+                                if (nextSlot && nextSlot.viewType === viewGridSubSong) {
+                                    nextSlot.showBackToGrid = true
+                                }
+                            })
+                        } else {
+                            nextSlot.showBackToGrid = Boolean(targetShowBackToGrid)
+                        }
 
                         // [Back to Pack 4대 규칙]
                         // 규칙 A: 팩 대시보드 ➔ 팩내 곡정보 진입 시 200px 상태에서 시작하여 140ms 확장 애니메이션 발화
@@ -3376,6 +4358,7 @@ Item {
                         var targetType = determineTargetViewType()
                         var targetPayload = determineTargetPayload(targetType)
                         var showBackToPack = (targetType === viewPackSubSong)
+                        var showBackToGrid = (targetType === viewGridSubSong)
 
                         if (!activeSlot) return
 
@@ -3383,14 +4366,21 @@ Item {
                         if (isCrossfading && inactiveSlot && inactiveSlot.viewType === targetType) {
                             inactiveSlot.payload = targetPayload
                             inactiveSlot.showBackToPack = showBackToPack
+                            inactiveSlot.showBackToGrid = showBackToGrid
                             return
                         }
 
                         // 이미 활성 슬롯과 동일한 뷰 타입인 경우: 인플레이스 데이터 갱신 (페이지 페이드 0%)
                         if (activeSlot.viewType === targetType) {
-                            if (targetType === viewSongDetail || targetType === viewPackSubSong) {
+                            // During a fade the active slot is the outgoing one: the fade will still land on the
+                            // incoming view, so remember to re-sync when it finishes.
+                            if (isCrossfading) {
+                                _resyncAfterFade = true
+                            }
+                            if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
                                 activeSlot.payload = targetPayload
                                 activeSlot.showBackToPack = showBackToPack
+                                activeSlot.showBackToGrid = showBackToGrid
                                 return
                             } else if (targetType === viewPackDashboard) {
                                 activeSlot.payload = targetPayload
@@ -3400,7 +4390,7 @@ Item {
                             }
                         }
 
-                        transitionTo(targetType, targetPayload, showBackToPack)
+                        transitionTo(targetType, targetPayload, showBackToPack, showBackToGrid)
                     }
 
                     function onTransitionFinished() {
@@ -3410,11 +4400,23 @@ Item {
                         inactiveLoader.opacity = 0.0
                         if (inactiveSlot) {
                             inactiveSlot.showBackToPack = false
+                            inactiveSlot.showBackToGrid = false
+                            // Leaving Grid: release the hidden slot's tier items. The card pool and the converted
+                            // tier cache (statsRoot.gridTiersData, keyed by gridTiersRevision) stay for a fast re-entry.
+                            if (inactiveSlot.viewType === viewGrid && !statsRoot.isGridMode) {
+                                inactiveSlot.viewType = viewEmptySong
+                            }
                         }
                         isCrossfading = false
                         statsRoot.isDetailedViewCrossfading = false
                         wasPackSelected = Boolean(statisticsHandler && statisticsHandler.expandedPackIds && statisticsHandler.expandedPackIds.length > 0)
                         wasSongSelected = Boolean(statsRoot.currentSong)
+                        // A switch back to the outgoing view during the fade was ignored by syncDetailedView()
+                        // (the outgoing slot still matched), so the fade landed on a stale view. Re-sync once it settles.
+                        if (_resyncAfterFade) {
+                            _resyncAfterFade = false
+                            syncDetailedView()
+                        }
                     }
 
                     onIsPackDashboardTargetChanged: {
@@ -3463,25 +4465,41 @@ Item {
                         easing.type: Easing.InCubic
                     }
 
+                    function _initSlotFromTarget(slot) {
+                        var t = determineTargetViewType()
+                        slot.viewType = t
+                        slot.payload = determineTargetPayload(t)
+                        slot.showBackToPack = (t === viewPackSubSong)
+                        slot.showBackToGrid = (t === viewGridSubSong)
+                        if (slot.payload && (t === viewSongDetail || t === viewPackSubSong || t === viewGridSubSong)) {
+                            cachedLastSong = slot.payload
+                            wasSongSelected = true
+                        }
+                    }
+
                     Loader {
                         id: slotA
                         anchors.fill: parent
-                        active: true
+                        asynchronous: statsRoot._isBackgroundPrewarm
+                        active: statsRoot.slotAPrewarmed
                         sourceComponent: detailedSlotViewComponent
                         visible: true
                         opacity: 1.0
                         z: 0
+                        layer.enabled: detailedViewStackContainer.isCrossfading
 
                         onLoaded: {
-                            if (item) {
-                                var t = detailedViewStackContainer.determineTargetViewType()
-                                item.viewType = t
-                                item.payload = detailedViewStackContainer.determineTargetPayload(t)
-                                item.showBackToPack = (t === detailedViewStackContainer.viewPackSubSong)
-                                if (item.payload && (t === detailedViewStackContainer.viewSongDetail || t === detailedViewStackContainer.viewPackSubSong)) {
-                                    detailedViewStackContainer.cachedLastSong = item.payload
-                                    detailedViewStackContainer.wasSongSelected = true
-                                }
+                            if (item && statsRoot.slotAPayloadReady) {
+                                detailedViewStackContainer._initSlotFromTarget(item)
+                            }
+                        }
+                    }
+
+                    Connections {
+                        target: statsRoot
+                        function onSlotAPayloadReadyChanged() {
+                            if (statsRoot.slotAPayloadReady && slotA.item && detailedViewStackContainer.activeSlotIndex === 0) {
+                                detailedViewStackContainer._initSlotFromTarget(slotA.item)
                             }
                         }
                     }
@@ -3489,11 +4507,13 @@ Item {
                     Loader {
                         id: slotB
                         anchors.fill: parent
-                        active: true
+                        asynchronous: statsRoot._isBackgroundPrewarm
+                        active: statsRoot.slotBPrewarmed || detailedViewStackContainer.activeSlotIndex === 1 || detailedViewStackContainer.isCrossfading
                         sourceComponent: detailedSlotViewComponent
                         visible: false
                         opacity: 0.0
                         z: 1
+                        layer.enabled: detailedViewStackContainer.isCrossfading
 
                         onLoaded: {
                             if (item) {
@@ -3506,10 +4526,16 @@ Item {
 
                     Connections {
                         target: statisticsHandler
+                        function onViewStyleChanged() {
+                            detailedViewStackContainer.syncDetailedView()
+                        }
                         function onDisplayModeChanged() {
                             detailedViewStackContainer.syncDetailedView()
                         }
                         function onIsPackDetailViewChanged() {
+                            detailedViewStackContainer.syncDetailedView()
+                        }
+                        function onIsGridDetailViewChanged() {
                             detailedViewStackContainer.syncDetailedView()
                         }
                         function onCurrentPackChanged() {
@@ -3542,6 +4568,72 @@ Item {
             }
         }
     }
+    // =========================================================================
+    // Grid List View (On-demand Component & Loader; placed after mobileStack to preserve loaders[0] test contract)
+    // =========================================================================
+    Component {
+        id: gridListViewComponent
+
+        StatisticsGridListView {
+            id: gridListView
+            objectName: "gridListView"
+            anchors.fill: parent
+            visible: statsRoot.isGridMode
+            gridTiers: (statsRoot.isGridMode && statisticsHandler) ? statsRoot.gridTiersData : []
+            tierMetrics: statsRoot.gridLayoutMetrics
+            dashboardHeight: statsRoot.gridDashboardHeight
+            packCompactBand: statsRoot.isPackGridView && Boolean(statisticsHandler && statisticsHandler.sortMode === "title")
+            sharedScrollY: statsRoot.syncGridScrollY
+            scrollLocked: statsRoot.gridSongDetailOpen
+            onGroupActivated: function(index) {
+                statsRoot.onGridGroupActivated(index)
+            }
+            onScrollSynced: function(newY) {
+                if (!statsRoot._applyingGridScrollTarget && Math.abs(newY - statsRoot.syncGridScrollY) > 0.5) {
+                    statsRoot._activeScrollTarget = null
+                }
+                statsRoot.syncGridScrollY = newY
+            }
+
+            opacity: 1.0
+            NumberAnimation on opacity {
+                id: gridListFadeIn
+                running: false
+                from: 0.0
+                to: 1.0
+                duration: 60
+            }
+
+            function startEntryFadeIn() {
+                gridListFadeIn.stop()
+                gridListView.opacity = 0.0
+                Qt.callLater(function() {
+                    if (gridListView.visible) {
+                        gridListFadeIn.restart()
+                    } else {
+                        gridListView.opacity = 1.0
+                    }
+                })
+            }
+
+            Component.onCompleted: {
+                if (statsRoot.isGridMode) {
+                    startEntryFadeIn()
+                }
+            }
+        }
+    }
+
+    Loader {
+        id: gridListViewLoader
+        objectName: "gridListViewLoader"
+        parent: statsRoot.listWrapperRef
+        anchors.fill: parent
+        active: statsRoot.gridViewsLoaded
+        visible: statsRoot.isGridMode
+        sourceComponent: gridListViewComponent
+    }
+
     // =========================================================================
     // Filter Popup (On-demand Component & Loader)
     // =========================================================================

@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 from collections import defaultdict
+import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
 from models.potential import calculate_potential, calculate_total_potential
@@ -23,7 +24,9 @@ from models.constants import (
     DIFFICULTY_ORDER, DIFFICULTY_NAMES, SCORE_RANKS,
     CLEAR_TYPE_TEXTS, CLEAR_TYPE_ABBREVIATIONS
 )
+from models.song_identity import title_key
 from utils.configuration import config
+from services.grid_service import make_title_sort_key
 from services.pack_service import PackService
 
 
@@ -90,6 +93,7 @@ class StatisticsService:
         self._pack_cache_key = None
         self._base_pack_items_cache = None
         self._base_pack_cache_key = None
+        self._b50_floor_potential_cache = None
 
         # 팩 서비스 연동
         self.pack_service = PackService()
@@ -107,7 +111,7 @@ class StatisticsService:
 
         # 즐겨찾기 (Favorite) 리포지토리 및 캐시
         self.favorite_repo = FavoriteRepository()
-        self._favorites_cache = {"packs": set(), "songs": set(), "charts": defaultdict(set)}
+        self._favorites_cache = {"packs": set(), "songs": defaultdict(set), "charts": defaultdict(set)}
         self.cache_path = None
 
     @staticmethod
@@ -170,6 +174,110 @@ class StatisticsService:
             )
         return 0
 
+    @classmethod
+    def _resolve_anchor_difficulty(cls, song_data: dict):
+        """song_data에서 anchor_difficulty를 반환한다. diffs가 비면 None, DB anchor가 diffs에 없으면 min(diffs)."""
+        diffs = cls._resolve_song_difficulties(song_data)
+        if not diffs:
+            return None
+        anchor = song_data.get('anchor_difficulty')
+        if anchor is not None:
+            try:
+                anchor_int = int(anchor)
+                if anchor_int in diffs:
+                    return anchor_int
+            except (ValueError, TypeError):
+                pass
+        return min(diffs)
+
+    @staticmethod
+    def _log_legacy_favorite_guard(arcaea_id: str) -> None:
+        print(
+            f"[favorite] songs.db unavailable; keeping legacy song favorite for '{arcaea_id}'."
+        )
+
+    @staticmethod
+    def _resolve_song_difficulties(song_data: dict) -> set[int]:
+        """song_data에서 difficulties 집합을 반환한다. 없으면 charts 키에서 추출한다."""
+        if not song_data:
+            return set()
+        diffs = song_data.get('difficulties')
+        if diffs is not None:
+            return {int(d) for d in diffs}
+        charts = song_data.get('charts') or {}
+        return {
+            int(k) for k in charts.keys()
+            if isinstance(k, int) or (isinstance(k, str) and k.isdigit())
+        }
+
+    def _get_song_by_db_id(self, song_db_id) -> dict | None:
+        """songDbId로 songs_data / songs_by_db_id에서 곡 dict를 조회한다."""
+        if song_db_id is None:
+            return None
+        song = self.songs_data.get(song_db_id)
+        if song is not None:
+            return song
+        song = self.songs_by_db_id.get(song_db_id)
+        if song is not None:
+            return song
+        try:
+            sid_int = int(song_db_id)
+        except (ValueError, TypeError):
+            return None
+        return self.songs_data.get(sid_int) or self.songs_by_db_id.get(sid_int)
+
+    def _get_song_difficulties_for_item(self, item: dict) -> set[int]:
+        """빌드된 UI 아이템(곡/채보/팩 수록곡)에서 해당 곡의 difficulties 집합을 해석한다."""
+        if not item:
+            return set()
+        song_data = self._get_song_by_db_id(item.get('songDbId'))
+        if song_data is not None:
+            return self._resolve_song_difficulties(song_data)
+        diffs = item.get('difficulties')
+        if diffs is not None:
+            return {int(d) for d in diffs}
+        raw_data = item.get('raw_data')
+        if isinstance(raw_data, dict):
+            resolved = self._resolve_song_difficulties(raw_data)
+            if resolved:
+                return resolved
+        filtered_diffs = item.get('filteredDifficulties')
+        if filtered_diffs:
+            return {
+                int(d['difficulty'])
+                for d in filtered_diffs
+                if isinstance(d, dict) and d.get('difficulty') is not None
+            }
+        if item.get('difficulty') is not None:
+            try:
+                return {int(item['difficulty'])}
+            except (ValueError, TypeError):
+                pass
+        if item.get('anchorDifficulty') is not None:
+            try:
+                return {int(item['anchorDifficulty'])}
+            except (ValueError, TypeError):
+                pass
+        return set()
+
+    def _collect_sibling_anchors(
+        self, arcaea_id: str, target_song_db_id: int, explicit_diffs: set[int]
+    ) -> list[int]:
+        """같은 arcaea_id를 공유하는 다른 곡 중 explicit 행(d != -1)이 없는 곡들의 anchor 목록."""
+        anchors: list[int] = []
+        for other_sid, other_song in self.songs_data.items():
+            if other_sid == target_song_db_id:
+                continue
+            if other_song.get('arcaea_id') != arcaea_id:
+                continue
+            other_diffs = self._resolve_song_difficulties(other_song)
+            if other_diffs & explicit_diffs:
+                continue
+            other_anchor = self._resolve_anchor_difficulty(other_song)
+            if other_anchor is not None:
+                anchors.append(other_anchor)
+        return anchors
+
     def load_data(self, cache_path: str, song_title_language: str = 'en'):
         """DB에서 데이터 로딩 + 정규화. 경계 계산 포함. song_title_language는 'en'/'jp'."""
         self.cache_path = cache_path
@@ -191,9 +299,9 @@ class StatisticsService:
                 finally:
                     conn.close()
             else:
-                self._favorites_cache = {"packs": set(), "songs": set(), "charts": defaultdict(set)}
+                self._favorites_cache = {"packs": set(), "songs": defaultdict(set), "charts": defaultdict(set)}
         except Exception:
-            self._favorites_cache = {"packs": set(), "songs": set(), "charts": defaultdict(set)}
+            self._favorites_cache = {"packs": set(), "songs": defaultdict(set), "charts": defaultdict(set)}
 
         # Normalize songs data (ensure diff keys are int)
         lang = str(song_title_language or 'en').lower()
@@ -337,7 +445,20 @@ class StatisticsService:
             # 동일 arcaea_id를 공유하는 악곡들(예: ignotus 본편 vs BYD) 중 어느 한 악곡이라도 해당 diff를 소유하고 있다면 가상 차트 합성 건너뜀
             has_chart_already = any(diff in s.get('charts', {}) for s in songs_for_aid)
             if not has_chart_already:
-                target_song = songs_for_aid[0]
+                sc_tk = title_key(scdata.get('title_en'))
+                target_song = None
+                if sc_tk:
+                    target_song = next(
+                        (s for s in songs_for_aid if title_key(s.get('title_en')) == sc_tk),
+                        None,
+                    )
+                if target_song is None:
+                    target_song = next(
+                        (s for s in songs_for_aid if not s.get('charts')),
+                        None,
+                    )
+                if target_song is None:
+                    target_song = songs_for_aid[0]
                 charts = target_song.setdefault('charts', {})
                 perfect = scdata.get('perfect', 0) or 0
                 near = scdata.get('near', 0) or 0
@@ -357,6 +478,15 @@ class StatisticsService:
                     'version': target_song.get('version') or '',
                     'is_virtual': True,
                 }
+
+        # 각 곡의 difficulties 집합 및 anchor_difficulty 확정 (가상 차트 합성 후 기준)
+        for song_item in self.songs_data.values():
+            diffs = {
+                int(d) for d in song_item.get('charts', {}).keys()
+                if isinstance(d, int) or (isinstance(d, str) and d.isdigit())
+            }
+            song_item['difficulties'] = diffs
+            song_item['anchor_difficulty'] = self._resolve_anchor_difficulty(song_item)
 
         # Calculate Level/BP boundaries
         self._calculate_level_bp_boundaries()
@@ -427,10 +557,8 @@ class StatisticsService:
                     return True
         return False
 
-    def get_user_total_potential(self, fixed_denominator: bool = True) -> float:
-        """
-        현재 사용자의 최고 성적 기반 Arcaea 7.0 최종 포텐셜 (B50 + B10)을 반환한다.
-        """
+    def _collect_played_potentials(self) -> list[float]:
+        """플레이한 모든 채보의 유효 곡 포텐셜 목록을 수집한다."""
         potentials = []
         for song_data in self.songs_data.values():
             arcaea_id = song_data.get('arcaea_id', '')
@@ -450,8 +578,30 @@ class StatisticsService:
                 )
                 if pot is not None and pot >= 0.0:
                     potentials.append(pot)
+        return potentials
 
+    def get_user_total_potential(self, fixed_denominator: bool = True) -> float:
+        """
+        현재 사용자의 최고 성적 기반 Arcaea 7.0 최종 포텐셜 (B50 + B10)을 반환한다.
+        """
+        potentials = self._collect_played_potentials()
         return calculate_total_potential(potentials, fixed_denominator=fixed_denominator)
+
+    def get_b50_floor_potential(self) -> float:
+        """
+        플레이한 모든 채보 포텐셜 중 50번째로 높은 값(B50 진입 하한선)을 반환한다.
+        50개 미만이면 0.0을 반환한다.
+        """
+        if self._b50_floor_potential_cache is not None:
+            return self._b50_floor_potential_cache
+        potentials = self._collect_played_potentials()
+        if len(potentials) < 50:
+            floor = 0.0
+        else:
+            potentials.sort(reverse=True)
+            floor = float(potentials[49])
+        self._b50_floor_potential_cache = floor
+        return floor
 
     def invalidate_caches(self):
         """중간 결과 캐시를 모두 무효화한다."""
@@ -464,18 +614,32 @@ class StatisticsService:
         self._base_pack_items_cache = None
         self._base_pack_cache_key = None
         self._main_pack_index = None
+        self._b50_floor_potential_cache = None
+
+    @staticmethod
+    def is_pack_favoritable(pack_name: str) -> bool:
+        """즐겨찾기 가능한 팩인지. Uncategorized(팩 정보 결측 곡 묶음)는 실제 팩이 아니므로 제외."""
+        return bool(pack_name) and pack_name != PackService.UNCATEGORIZED_PACK_NAME
 
     def is_pack_favorite(self, pack_name: str) -> bool:
-        """팩 즐겨찾기 여부 조회."""
-        if not pack_name:
+        """팩 즐겨찾기 여부 조회. 즐겨찾기 불가 팩은 과거에 저장된 값이 있어도 False."""
+        if not self.is_pack_favoritable(pack_name):
             return False
         return pack_name in self._favorites_cache.get("packs", set())
 
-    def is_song_favorite(self, arcaea_id: str) -> bool:
-        """곡 즐겨찾기 여부 조회."""
+    def is_song_favorite(self, arcaea_id: str, song_diffs: set[int]) -> bool:
+        """곡 즐겨찾기 여부 조회 (레거시 -1 또는 song_diffs 내 난이도 일치)."""
         if not arcaea_id:
             return False
-        return arcaea_id in self._favorites_cache.get("songs", set())
+        songs_map = self._favorites_cache.get("songs", {})
+        stored = songs_map.get(arcaea_id)
+        if not stored:
+            return False
+        if -1 in stored:
+            return True
+        if not song_diffs:
+            return False
+        return any(int(d) in stored for d in song_diffs)
 
     def is_chart_favorite(self, arcaea_id: str, diff: int) -> bool:
         """채보 즐겨찾기 여부 조회."""
@@ -493,7 +657,7 @@ class StatisticsService:
         Returns:
             bool: 토글 후의 즐겨찾기 상태
         """
-        if not pack_name or not self.cache_path:
+        if not self.is_pack_favoritable(pack_name) or not self.cache_path:
             return False
         scores_db_path = _get_scores_db_path(self.cache_path)
         conn = sqlite3.connect(scores_db_path, timeout=10.0)
@@ -511,29 +675,77 @@ class StatisticsService:
         self.invalidate_caches()
         return is_fav
 
-    def toggle_song_favorite(self, arcaea_id: str) -> bool:
+    def toggle_song_favorite(self, song_db_id: int) -> bool:
         """
-        곡 즐겨찾기 토글 및 캐시 동기화.
+        곡 즐겨찾기 토글 및 캐시 동기화 (지연 전환 규칙 적용).
         Returns:
             bool: 토글 후의 즐겨찾기 상태
         """
-        if not arcaea_id or not self.cache_path:
+        if song_db_id is None or not self.cache_path:
             return False
+        song_data = self._get_song_by_db_id(song_db_id)
+        if not song_data:
+            return False
+        arcaea_id = song_data.get('arcaea_id')
+        if not arcaea_id:
+            return False
+
+        song_diffs = self._resolve_song_difficulties(song_data)
+        anchor = self._resolve_anchor_difficulty(song_data)
+        if not song_diffs or anchor is None:
+            return False
+        if anchor not in song_diffs:
+            anchor = min(song_diffs)
+
+        currently_fav = self.is_song_favorite(arcaea_id, song_diffs)
+        target_on = not currently_fav
+
+        # songs.db 부재 시 레거시 -1 행 끄기 차단 (쓰기 0, True 반환, 로그 1줄)
+        cached_diffs = self._favorites_cache.get("songs", {}).get(arcaea_id, set())
+        if not target_on and not self.is_songs_db_available and -1 in cached_diffs:
+            self._log_legacy_favorite_guard(arcaea_id)
+            return True
+
         scores_db_path = _get_scores_db_path(self.cache_path)
         conn = sqlite3.connect(scores_db_path, timeout=10.0)
         try:
             with conn:
                 cursor = conn.cursor()
-                is_fav = self.favorite_repo.toggle_song_favorite(cursor, arcaea_id)
+                if not target_on:
+                    existing_diffs = self.favorite_repo.get_song_favorite_diffs(cursor, arcaea_id)
+                    if not self.is_songs_db_available and -1 in existing_diffs:
+                        self._favorites_cache.setdefault("songs", defaultdict(set))[arcaea_id] = set(existing_diffs)
+                        self._log_legacy_favorite_guard(arcaea_id)
+                        return True
+                    explicit_diffs = {d for d in existing_diffs if d != -1}
+                    resolved_song_db_id = song_data.get('song_db_id')
+                    if resolved_song_db_id is None:
+                        resolved_song_db_id = song_db_id
+                    sibling_anchors = self._collect_sibling_anchors(
+                        arcaea_id, resolved_song_db_id, explicit_diffs
+                    )
+                else:
+                    sibling_anchors = []
+
+                self.favorite_repo.set_song_favorite(
+                    cursor,
+                    arcaea_id=arcaea_id,
+                    anchor=anchor,
+                    song_diffs=song_diffs,
+                    sibling_anchors=sibling_anchors,
+                    on=target_on,
+                )
+                updated_diffs = self.favorite_repo.get_song_favorite_diffs(cursor, arcaea_id)
         finally:
             conn.close()
 
-        if is_fav:
-            self._favorites_cache["songs"].add(arcaea_id)
+        songs_cache = self._favorites_cache.setdefault("songs", defaultdict(set))
+        if updated_diffs:
+            songs_cache[arcaea_id] = set(updated_diffs)
         else:
-            self._favorites_cache["songs"].discard(arcaea_id)
+            songs_cache.pop(arcaea_id, None)
         self.invalidate_caches()
-        return is_fav
+        return self.is_song_favorite(arcaea_id, song_diffs)
 
     def toggle_chart_favorite(self, arcaea_id: str, diff: int) -> bool:
         """
@@ -667,10 +879,13 @@ class StatisticsService:
 
         # 팩 목록의 isPackFavorite 및 수록곡 isSongFavorite, chartFavorites 최신화
         for pack in packs:
+            pack['isPackFavoritable'] = self.is_pack_favoritable(pack.get('name', ''))
             pack['isPackFavorite'] = self.is_pack_favorite(pack.get('name', ''))
             for s in pack.get('songs', []):
                 aid = s.get('arcaeaId') or s.get('id')
-                s['isSongFavorite'] = self.is_song_favorite(aid)
+                s['isSongFavorite'] = self.is_song_favorite(
+                    aid, self._get_song_difficulties_for_item(s)
+                )
                 s['chartFavorites'] = list(sorted(self._favorites_cache.get("charts", {}).get(aid, set())))
                 for diff_item in s.get('filteredDifficulties', []):
                     diff_item['isFavorite'] = self.is_chart_favorite(aid, diff_item.get('difficulty'))
@@ -727,7 +942,9 @@ class StatisticsService:
         """단일 곡에 대한 Song 모드 아이템을 빌드한다."""
         if not song_data:
             return None
-        song_db_id = song_data.get('song_db_id') or song_data.get('id')
+        song_db_id = song_data.get('song_db_id')
+        if song_db_id is None:
+            song_db_id = song_data.get('id')
         arcaea_id = song_data.get('arcaea_id')
         if not arcaea_id:
             return None
@@ -844,7 +1061,10 @@ class StatisticsService:
                 display_mode == "song"
                 and filters is not None
                 and getattr(filters, 'favorite_only', False)
-                and not self.is_song_favorite(item.get('arcaeaId', ''))
+                and not self.is_song_favorite(
+                    item.get('arcaeaId', ''),
+                    self._get_song_difficulties_for_item(item),
+                )
             ):
                 continue
 
@@ -871,6 +1091,77 @@ class StatisticsService:
             items,
             key=lambda item: self._get_sort_key(item, sort_mode, effective_ascending),
             reverse=not effective_ascending,
+        )
+
+    def get_grid_tiers(
+        self,
+        sort_mode: str,
+        sort_ascending: bool,
+        search_text: str,
+        filters: FilterParams,
+        score_display_mode: str = "standard",
+        pm_detail_enabled: bool = True,
+        inner_sort_mode: str | None = None,
+        inner_sort_ascending: bool | None = None,
+        item_kind: str = "chart",
+    ) -> list[dict]:
+        """Grid 보기를 위한 채보 필터링 및 동적 계층(Tier) 리스트를 생성한다 (item_kind: chart | song)."""
+        from services.grid_service import build_grid_tiers
+
+        _, classification_mode = self._get_pack_exclusion_settings()
+        full_charts = self.build_full_items("chart", filters)
+        if item_kind == "pack":
+            from services.grid_service import build_pack_grid_tiers
+
+            # Pack order, pack search (name or any song) and the heart filter (favorite packs) follow
+            # Pack List; charts only drop by the chart filters.
+            chart_filters = dataclasses.replace(filters, favorite_only=False) if filters is not None else None
+            charts = self.filter_items(full_charts, "chart", "", chart_filters)
+            packs = self.get_pack_items(
+                filters=filters,
+                sort_mode=sort_mode,
+                sort_ascending=sort_ascending,
+                search_text=search_text,
+                classification_mode=classification_mode,
+            )
+            return build_pack_grid_tiers(
+                packs,
+                charts,
+                inner_sort_mode,
+                inner_sort_ascending,
+                score_display_mode,
+                pm_detail_enabled,
+                classification_mode,
+                pack_sort_mode=sort_mode,
+            )
+        song_favorites_only = (
+            item_kind == "song" and filters is not None and getattr(filters, 'favorite_only', False)
+        )
+        if song_favorites_only:
+            # Song-Grid follows Song List: the heart filter keeps favorite songs, not favorite charts.
+            chart_filters = dataclasses.replace(filters, favorite_only=False)
+            filtered_charts = [
+                c for c in self.filter_items(full_charts, "chart", search_text, chart_filters)
+                if self.is_song_favorite(
+                    c.get('arcaeaId', ''),
+                    self._get_song_difficulties_for_item(c),
+                )
+            ]
+        else:
+            filtered_charts = self.filter_items(full_charts, "chart", search_text, filters)
+        norm_sort = str(sort_mode or "bp").strip().lower()
+        b50_floor = self.get_b50_floor_potential() if norm_sort == "bp" else None
+        return build_grid_tiers(
+            charts=filtered_charts,
+            sort_mode=sort_mode,
+            sort_ascending=sort_ascending,
+            pack_classification_mode=classification_mode,
+            score_display_mode=score_display_mode,
+            pm_detail_enabled=pm_detail_enabled,
+            inner_sort_mode=inner_sort_mode,
+            inner_sort_ascending=inner_sort_ascending,
+            b50_floor_potential=b50_floor,
+            item_kind=item_kind,
         )
 
     def apply_display_values(self, items: list, sort_mode: str, display_mode: str):
@@ -957,7 +1248,9 @@ class StatisticsService:
                 continue
 
             if filters and getattr(filters, 'favorite_only', False):
-                if not self.is_song_favorite(arcaea_id):
+                if not self.is_song_favorite(
+                    arcaea_id, self._resolve_song_difficulties(song_data)
+                ):
                     continue
 
             filtered_diffs = []
@@ -1213,10 +1506,14 @@ class StatisticsService:
         strict_pack, strict_abbr = PackService.parse_pack_info(
             song_data.get('pack', ''), song_data.get('pack_abbr', ''), classification_mode="strict"
         )
+        conceptual_pack, conceptual_abbr = self.pack_service.parse_pack_info(
+            song_data.get('pack', ''), song_data.get('pack_abbr', ''), 'conceptual', main_pack_index=self.main_pack_index
+        )
 
         return {
             'songDbId': song_db_id,
             'arcaeaId': arcaea_id,
+            'anchorDifficulty': self._resolve_anchor_difficulty(song_data),
             'title': song_data['title'],
             'canonical_title': song_data.get('canonical_title', ''),
             'title_en': song_data.get('title_en', ''),
@@ -1228,6 +1525,8 @@ class StatisticsService:
             'packAbbr': strict_abbr,
             'strictPack': strict_pack,
             'strictPackAbbr': strict_abbr,
+            'conceptualPack': conceptual_pack,
+            'conceptualPackAbbr': conceptual_abbr,
             'version': chart_data.get('version') or song_data.get('version', ''),
             'songVersion': song_data.get('version', ''),
             'packColor': song_data.get('pack_color', ''),
@@ -1235,6 +1534,7 @@ class StatisticsService:
             'difficultyName': diff_name,
             'diffColorTag': diff_color_tag,
             'isInscribed': is_inscribed,
+            'isVirtual': bool(chart_data.get('is_virtual', False)),
             'level': chart_data.get('level', ''),
             'bp': chart_data.get('bp', 0),
             's_bp': chart_data.get('s_bp', 0),
@@ -1270,7 +1570,9 @@ class StatisticsService:
             ) if has_score else None,
             'potentialRank': self._potential_rank_map.get((arcaea_id, difficulty), 0),
             'isBest10': (arcaea_id, difficulty) in self._best10_slots,
-            'isSongFavorite': self.is_song_favorite(arcaea_id),
+            'isSongFavorite': self.is_song_favorite(
+                arcaea_id, self._resolve_song_difficulties(song_data)
+            ),
             'isChartFavorite': self.is_chart_favorite(arcaea_id, difficulty),
             'isFavorite': self.is_chart_favorite(arcaea_id, difficulty),
             'displayValue': '',  # Will be set based on sort mode
@@ -1293,6 +1595,7 @@ class StatisticsService:
             'difficultyName': diff_name,
             'diffColorTag': diff_color_tag,
             'isInscribed': is_inscribed,
+            'isVirtual': bool(chart_data.get('is_virtual', False)),
             'level': chart_data.get('level', ''),
             'ignoreChart': chart_data.get('ignore_chart', False),
             'skillIssues': chart_data.get('skill_issues', False),
@@ -1338,6 +1641,8 @@ class StatisticsService:
         # Track highest difficulty for thumbnail (priority: BYD(3) > ETR(4) > FTR(2) > PRS(1) > PST(0))
         thumbnail_difficulty = -1
         THUMBNAIL_PRIORITY = {3: 0, 4: 1, 2: 2, 1: 3, 0: 4}  # Lower value = higher priority
+        highest_played_diff = -1
+        highest_any_diff = -1
 
         diff_details = []
 
@@ -1353,6 +1658,9 @@ class StatisticsService:
             score = score_data.get('score', 0)
             time_played = score_data.get('time_played', 0)
             has_score = time_played > 0
+            highest_any_diff = diff
+            if has_score:
+                highest_played_diff = diff
             rank = calculate_rank(score) if has_score else ""
             score_below_max = score_data.get('score_below_max', 0)
             pure = score_data.get('perfect', 0)
@@ -1423,6 +1731,14 @@ class StatisticsService:
                     best_max_far = far
                     best_max_lost = lost
 
+        # 상수 있는 채보가 하나도 없으면(가상 채보만 있는 곡 등) 플레이한 최고 난이도(없으면 최고 난이도)로 폴백
+        if best_diff_for_level == -1:
+            fallback_diff = highest_played_diff if highest_played_diff != -1 else highest_any_diff
+            if fallback_diff != -1:
+                best_diff_for_level = fallback_diff
+                fallback_chart = song_data['charts'].get(fallback_diff, {})
+                best_level = fallback_chart.get('level') or '?'
+
         # hasScore for song: True if any chart has been played
         has_score = recent_time_played > 0
 
@@ -1434,6 +1750,7 @@ class StatisticsService:
         return {
             'songDbId': song_db_id,
             'arcaeaId': arcaea_id,
+            'anchorDifficulty': self._resolve_anchor_difficulty(song_data),
             'title': song_data['title'],
             'canonical_title': song_data.get('canonical_title', ''),
             'title_en': song_data.get('title_en', ''),
@@ -1478,7 +1795,9 @@ class StatisticsService:
             'bestDiffForNoteCount': best_diff_for_note_count,
             'bestPotential': best_potential,
             'bestDiffForPotential': best_diff_for_potential,
-            'isSongFavorite': self.is_song_favorite(arcaea_id),
+            'isSongFavorite': self.is_song_favorite(
+                arcaea_id, self._resolve_song_difficulties(song_data)
+            ),
             'chartFavorites': list(sorted(self._favorites_cache.get("charts", {}).get(arcaea_id, set()))),
         }
 
@@ -1518,7 +1837,12 @@ class StatisticsService:
         _last = float('inf') if sort_ascending else float('-inf')
 
         if sort_mode == "title":
-            return item.get('title', '').lower()
+            empty_flag, group_rank, primary_str, tie_str = make_title_sort_key(
+                item.get('title', ''),
+                item.get('title_en', ''),
+            )
+            eff_empty = empty_flag if sort_ascending else (0 if empty_flag == 0 else -1)
+            return (eff_empty, group_rank, primary_str, tie_str)
         elif sort_mode == "score":
             has_score = item.get('hasScore', False)
             if not has_score:
@@ -1545,7 +1869,7 @@ class StatisticsService:
             if not ts or ts <= 0:
                 return _last
             return ts
-        elif sort_mode == "level":
+        elif sort_mode in ("level", "bp"):
             if item.get('level') == '?':
                 return _last
             bp = item.get('bp', 0)
@@ -1676,7 +2000,9 @@ class StatisticsService:
         elif sort_mode == "level":
             if is_chart_mode:
                 level = item.get('level', '')
-                bp = item.get('bp', 0)
+                bp = item.get('bp', 0) or 0
+                if bp <= 0:
+                    return str(level)
                 return f"{level} ({bp:.1f})"
             return item.get('level', '')
         elif sort_mode == "s_bp":

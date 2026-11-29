@@ -17,6 +17,7 @@ QtObject {
     property color bgHover: isDarkMode ? "#454548" : "#E0E0E0"
     property color bgItemHover: isDarkMode ? "#333338" : "#FAFAFA"
     property color bgSelected: isDarkMode ? "#2A1A3A" : "#F8F0FF"
+    property color gaugeTrackBg: isDarkMode ? "#252530" : "#E2E2E8"
 
     property color borderCard: isDarkMode ? "#3A3A3E" : "#E0E0E0"
     property color borderSubtle: isDarkMode ? "#333336" : "#EEEEEE"
@@ -40,6 +41,10 @@ QtObject {
     property color detailHeaderTitle: "#FFFFFF"
     property color detailHeaderArtist: isDarkMode ? "#C8C8C8" : "#CCCCCC"
     property color detailHeaderPlayCount: isDarkMode ? "#D8D8D8" : "#CCCCCC"
+
+    // Translucent action buttons on hero/header surfaces
+    property color heroActionBg: isDarkMode ? alpha("#FFFFFF", 0.15) : alpha("#000000", 0.15)
+    property color heroActionBgHover: isDarkMode ? alpha("#FFFFFF", 0.30) : alpha("#000000", 0.30)
 
     property color accent: isDarkMode ? "#B388FF" : "#6A0DAD"
     property color accentHover: isDarkMode ? "#D1B3FF" : "#9D70C9"
@@ -123,6 +128,61 @@ QtObject {
     property color clearHard: "#C2185B"
     property color clearFullRecall: "#F48FB1"
     property color clearPureMemory: "#4AA8A8"
+
+    // Grid Mode Score Bar Palette
+    property color gridScoreBarBgPm: isDarkMode ? "#1E8E85" : "#2DD4BF"
+    property color gridScoreBarTextPm: isDarkMode ? "#FFFFFF" : "#06201D"
+    property color gridScoreBarBgFr: isDarkMode ? "#C4457A" : "#EF93BE"
+    property color gridScoreBarTextFr: isDarkMode ? "#FFFFFF" : "#1A1A1A"
+    property color gridScoreBarBgClear: isDarkMode ? "#8A58B8" : "#CFB2F8"
+    property color gridScoreBarTextClear: isDarkMode ? "#FFFFFF" : "#1E0A38"
+    property color gridScoreBarStripeFr: isDarkMode ? "#FF70A6" : "#E63976"
+    property color gridScoreBarBgMuted: isDarkMode ? "#383842" : "#E4E4EC"
+    property color gridScoreBarTextMuted: isDarkMode ? "#C4C4CE" : "#4A4A56"
+    property color gridScoreTextLost: isDarkMode ? "#FF7A7A" : "#C62828"
+
+    // Grid Mode Grade Bar Palette
+    property color gridGradeBarBgPm: isDarkMode ? "#21857F" : "#2DBDB5"
+    property color gridGradeBarTextPm: isDarkMode ? "#F0FFFE" : "#063B3A"
+    property color gridGradeBarBgExp: isDarkMode ? "#3D5BD0" : "#93ABF2"
+    property color gridGradeBarTextExp: isDarkMode ? "#FFFFFF" : "#0A1858"
+    property color gridGradeBarBgEx: isDarkMode ? "#253A86" : "#C9D4F8"
+    property color gridGradeBarTextEx: isDarkMode ? "#D3DBFF" : "#26377C"
+    property color gridGradeBarBgAa: isDarkMode ? "#482E57" : "#E5D2ED"
+    property color gridGradeBarTextAa: isDarkMode ? "#F2E2FF" : "#3C1150"
+    property color gridGradeBarBgB: gridScoreBarBgMuted
+    property color gridGradeBarTextB: isDarkMode ? "#FF8A80" : "#B42318"
+    property color gridGradeBarBgNone: gridScoreBarBgMuted
+    property color gridGradeBarTextNone: gridScoreBarTextMuted
+
+    // Grid Mode Group Dashboard Palette (tinted FR/PM and CLR capsules)
+    property color gridDashFrTint: isDarkMode ? "#24F48FB1" : "#29F48FB1"
+    property color gridDashFrEdge: isDarkMode ? "#66F48FB1" : "#59D64880"
+    property color gridDashFrInk: isDarkMode ? "#F8A8C8" : "#A3245C"
+    property color gridDashClrTint: isDarkMode ? "#24B388FF" : "#21A06EF0"
+    property color gridDashClrEdge: isDarkMode ? "#66B388FF" : "#4D7846C8"
+    property color gridDashClrInk: isDarkMode ? "#C9A8FF" : "#5B2A9A"
+    // Pack-Grid: band of an unselected pack item (selected items use packHeroBg(packColor))
+    property color gridPackBandIdleBg: isDarkMode ? "#323236" : "#F4F4F6"
+
+    // Dropdown Palette
+    property color dropdownFieldBg: isDarkMode ? "#3A3A40" : "#F0F0F0"
+    property color dropdownFieldBgHover: isDarkMode ? "#45454C" : "#E8E8EC"
+    property color dropdownFieldBorder: isDarkMode ? "#4A4A50" : "#DDDDDD"
+    property color dropdownFieldBorderOpen: isDarkMode ? "#99B388FF" : "#8C6A0DAD"
+    property color dropdownText: isDarkMode ? "#E0E0E0" : "#333333"
+    property color dropdownChevron: isDarkMode ? "#A0A0A0" : "#767676"
+    property color dropdownPopupBg: isDarkMode ? "#2E2E33" : "#FFFFFF"
+    property color dropdownPopupBorder: isDarkMode ? "#45454C" : "#E0E0E0"
+    property color dropdownShadow: isDarkMode ? "#73000000" : "#1F000000"
+    property color dropdownItemHoverBg: isDarkMode ? "#3A3A42" : "#F2F2F5"
+    property color dropdownItemSelectedBg: isDarkMode ? "#3A2A55" : "#F3E8FD"
+    property color dropdownItemSelectedText: isDarkMode ? "#C9A8FF" : "#6A0DAD"
+
+    // Grid Mode Score Bar Reference Palette — V3 (Cool Periwinkle, preserved for future reference)
+    property color gridScoreBarBgClearRefV3: isDarkMode ? "#6E60A8" : "#CCC4F4"
+    property color gridScoreBarTextClearRefV3: isDarkMode ? "#F5F3FF" : "#181236"
+    property color gridScoreBarStripeFrRefV3: isDarkMode ? "#F472B6" : "#EC4899"
     
     // Ranks
     property color rankGold: isDarkMode ? "#D4B040" : "#C5A028"
@@ -189,6 +249,7 @@ QtObject {
     property color badgePackBg: isDarkMode ? "#2E243D" : "#F5EDFC"
     property color badgePackBorder: isDarkMode ? "#5A447A" : "#D8B4FE"
     property color badgePackText: isDarkMode ? "#D8B4FE" : "#7E22CE"
+    property color packChipTextErrorFallback: "#1A1A20"
 
     property color badgeVerBg: isDarkMode ? "#1B332B" : "#ECFDF5"
     property color badgeVerBorder: isDarkMode ? "#2F6B55" : "#A7F3D0"
@@ -347,6 +408,168 @@ QtObject {
     
     property color borderOverlay: isDarkMode ? "#331A1A1E" : "#33FFFFFF"
 
+    function getGridScoreBarBg(clearType, isMax) {
+        var ct = Number(clearType || 0);
+        if (isMax || ct === 6) return gridScoreBarBgPm;
+        if (ct === 5) return gridScoreBarBgFr;
+        if (ct >= 2 && ct <= 4) return gridScoreBarBgClear;
+        return gridScoreBarBgMuted;
+    }
+
+    function getGridScoreBarText(clearType, isMax) {
+        var ct = Number(clearType || 0);
+        if (isMax || ct === 6) return gridScoreBarTextPm;
+        if (ct === 5) return gridScoreBarTextFr;
+        if (ct >= 2 && ct <= 4) return gridScoreBarTextClear;
+        if (ct === 1) return gridScoreTextLost;
+        return gridScoreBarTextMuted;
+    }
+
+    function getGridGradeBarBg(key) {
+        var k = String(key || "").toLowerCase();
+        if (k === "pm") return gridGradeBarBgPm;
+        if (k === "exp" || k === "ex+" || k === "ex_plus") return gridGradeBarBgExp;
+        if (k === "ex") return gridGradeBarBgEx;
+        if (k === "aa" || k === "a") return gridGradeBarBgAa;
+        if (k === "b" || k === "c" || k === "d" || k === "under_aa") return gridGradeBarBgB;
+        return gridGradeBarBgNone;
+    }
+
+    function getGridGradeBarText(key) {
+        var k = String(key || "").toLowerCase();
+        if (k === "pm") return gridGradeBarTextPm;
+        if (k === "exp" || k === "ex+" || k === "ex_plus") return gridGradeBarTextExp;
+        if (k === "ex") return gridGradeBarTextEx;
+        if (k === "aa" || k === "a") return gridGradeBarTextAa;
+        if (k === "b" || k === "c" || k === "d" || k === "under_aa") return gridGradeBarTextB;
+        return gridGradeBarTextNone;
+    }
+
+    function getGridGradeBarWeight(key) {
+        var k = String(key || "").toLowerCase();
+        if (k === "exp" || k === "ex+" || k === "ex_plus") return Font.ExtraBold;
+        return Font.Bold;
+    }
+
+    function _hsl(hexColor) {
+        var c = Qt.color(hexColor)
+        var r = c.r, g = c.g, b = c.b
+        var max = Math.max(r, g, b), min = Math.min(r, g, b)
+        var h = 0, s = 0, l = (max + min) / 2
+        if (max !== min) {
+            var d = max - min
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+            switch (max) {
+                case r: h = (g - b) / d + (g < b ? 6 : 0); break
+                case g: h = (b - r) / d + 2; break
+                case b: h = (r - g) / d + 4; break
+            }
+            h /= 6
+        }
+        return { h: h, s: s, l: l }
+    }
+
+    function getPastelColor(hexColor, isDark, fallbackColor) {
+        var fb = fallbackColor !== undefined ? fallbackColor : badgePackText
+        if (!hexColor) return fb
+        try {
+            var hsl = _hsl(hexColor)
+            var h = hsl.h, s = hsl.s
+            var targetL = 0.88
+            if (s < 0.08) return Qt.hsla(0, 0, targetL, 1.0)
+            var targetS = Math.min(Math.max(s, 0.40), 0.65)
+            return Qt.hsla(h, targetS, targetL, 1.0)
+        } catch (e) {
+            return fb
+        }
+    }
+
+    function getDarkPastelColor(hexColor, emptyFallback, errorFallback) {
+        var eFb = emptyFallback !== undefined ? emptyFallback : badgePackText
+        var errFb = errorFallback !== undefined ? errorFallback : eFb
+        if (!hexColor) return eFb
+        try {
+            var hsl = _hsl(hexColor)
+            var h = hsl.h, s = hsl.s
+            var targetL = 0.18
+            if (s < 0.08) return Qt.hsla(0, 0, targetL, 1.0)
+            var targetS = Math.min(Math.max(s, 0.40), 0.65)
+            return Qt.hsla(h, targetS, targetL, 1.0)
+        } catch (e) {
+            return errFb
+        }
+    }
+
+    function getDarkModePackBgColor(hexColor) {
+        if (!hexColor) return alpha(badgePackBg, 0.90)
+        try {
+            var hsl = _hsl(hexColor)
+            var h = hsl.h, s = hsl.s
+            var targetL = 0.18
+            var targetS = Math.min(s * 0.65, 0.45)
+            var baseColor = (s < 0.08) ? Qt.hsla(0, 0, targetL, 1.0) : Qt.hsla(h, targetS, targetL, 1.0)
+            return alpha(baseColor, 0.90)
+        } catch (e) {
+            return alpha(badgePackBg, 0.90)
+        }
+    }
+
+    function getLightModePackBgColor(hexColor, containsMouse, minL, whiteMix, sScale, maxS, baseAlpha, hoverAlpha, fallbackToken) {
+        var fbBase = fallbackToken !== undefined ? fallbackToken : badgePackBg
+        var aBase = baseAlpha !== undefined ? baseAlpha : 0.90
+        var aHover = hoverAlpha !== undefined ? hoverAlpha : aBase
+        var alphaVal = containsMouse ? aHover : aBase
+        if (!hexColor) return alpha(fbBase, alphaVal)
+        try {
+            var hsl = _hsl(hexColor)
+            var h = hsl.h, s = hsl.s, l = hsl.l
+            var wMix = whiteMix !== undefined ? whiteMix : 0.45
+            var lMin = minL !== undefined ? minL : 0.86
+            var sFactor = sScale !== undefined ? sScale : 0.65
+            var sMax = maxS !== undefined ? maxS : 0.32
+            var targetL = Math.max(l + (1.0 - l) * wMix, lMin)
+            var targetS = Math.min(s * sFactor, sMax)
+            var brightColor = (s < 0.08) ? Qt.hsla(0, 0, targetL, 1.0) : Qt.hsla(h, targetS, targetL, 1.0)
+            return alpha(brightColor, alphaVal)
+        } catch (e) {
+            return (hoverAlpha !== undefined) ? alpha(hexColor, alphaVal) : alpha(fbBase, alphaVal)
+        }
+    }
+
+    function packChipBg(hexColor, isDark, hovered) {
+        var dark = (isDark !== undefined) ? Boolean(isDark) : isDarkMode
+        if (hovered !== undefined) {
+            if (!hexColor) return hovered ? alpha(badgePackBg, 0.85) : alpha(badgePackBg, 0.60)
+            if (dark) return alpha(hexColor, hovered ? 0.50 : 0.35)
+            return getLightModePackBgColor(hexColor, hovered, 0.84, 0.45, 0.65, 0.32, 0.82, 0.92, badgePackBg)
+        }
+        if (!hexColor) return alpha(badgePackBg, 0.90)
+        return dark ? getDarkModePackBgColor(hexColor) : getLightModePackBgColor(hexColor, false, 0.86, 0.45, 0.65, 0.32, 0.90)
+    }
+
+    function packChipText(hexColor, isDark, fallbackColor, errorFallback) {
+        var fb = fallbackColor !== undefined ? fallbackColor : badgePackText
+        var errFb = errorFallback !== undefined ? errorFallback : fb
+        if (!hexColor) return fb
+        var dark = (isDark !== undefined) ? Boolean(isDark) : isDarkMode
+        return dark ? getPastelColor(hexColor, true, fb) : getDarkPastelColor(hexColor, fb, errFb)
+    }
+
+    function packChipBorder(hexColor, hovered, baseAlpha, hoverAlpha, fallbackColor) {
+        var aBase = baseAlpha !== undefined ? baseAlpha : 0.85
+        var aHover = hoverAlpha !== undefined ? hoverAlpha : aBase
+        var fb = fallbackColor !== undefined ? fallbackColor : badgePackBorder
+        if (hexColor) return alpha(hexColor, hovered ? aHover : aBase)
+        return (hoverAlpha !== undefined) ? alpha(fb, aBase) : fb
+    }
+
+    function packHeroBg(hexColor, isDark, hovered) {
+        var dark = (isDark !== undefined) ? Boolean(isDark) : isDarkMode
+        if (!hexColor) return bgCard
+        if (dark) return alpha(hexColor, 0.22)
+        return getLightModePackBgColor(hexColor, Boolean(hovered), 0.88, 0.60, 0.50, 0.20, 0.85, 0.94, bgCard)
+    }
+
     function alpha(colorVal, alphaVal) {
         if (!colorVal) return "transparent"
         try {
@@ -355,6 +578,181 @@ QtObject {
         } catch (e) {
             return colorVal
         }
+    }
+
+    function mixColor(colorA, colorB, t) {
+        try {
+            var ca = Qt.color(colorA)
+            var cb = Qt.color(colorB)
+            var f = Math.max(0.0, Math.min(1.0, Number(t)))
+            return Qt.rgba(
+                ca.r + (cb.r - ca.r) * f,
+                ca.g + (cb.g - ca.g) * f,
+                ca.b + (cb.b - ca.b) * f,
+                ca.a + (cb.a - ca.a) * f
+            )
+        } catch (e) {
+            return colorA
+        }
+    }
+
+    // Pack-Grid unified color helpers (header tint/line + packChipText ink)
+    function _clampMinL(colorVal, minL, fallbackColor) {
+        if (!colorVal) return fallbackColor
+        try {
+            var hsl = _hsl(colorVal)
+            if (hsl.l >= minL) return Qt.color(colorVal)
+            if (hsl.s < 0.08) return Qt.hsla(0, 0, minL, 1.0)
+            return Qt.hsla(hsl.h, hsl.s, minL, 1.0)
+        } catch (e) {
+            return fallbackColor
+        }
+    }
+
+    function _packTone(pc, targetL, sMin, sMax, fallbackColor) {
+        if (!pc) return fallbackColor
+        try {
+            var hsl = _hsl(pc)
+            if (hsl.s < 0.08) return Qt.hsla(0, 0, targetL, 1.0)
+            var targetS = Math.min(Math.max(hsl.s, sMin), sMax)
+            return Qt.hsla(hsl.h, targetS, targetL, 1.0)
+        } catch (e) {
+            return fallbackColor
+        }
+    }
+
+    function _relLum(colorVal) {
+        var c = Qt.color(colorVal)
+        function lin(v) {
+            return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+
+    function _clampContrastLightBand(bandColor, bodyColor, minRatio, maxS) {
+        var hsl = _hsl(bandColor)
+        var sUsed = hsl.s < 0.08 ? 0.0 : Math.min(hsl.s, maxS)
+        var cand = hsl.s < 0.08 ? Qt.hsla(0, 0, hsl.l, 1.0) : Qt.hsla(hsl.h, sUsed, hsl.l, 1.0)
+        var maxY = (_relLum(bodyColor) + 0.05) / minRatio - 0.05
+        if (_relLum(cand) <= maxY) return cand
+        var lo = 0.0
+        var hi = hsl.l
+        for (var i = 0; i < 16; ++i) {
+            var mid = (lo + hi) / 2.0
+            var testC = hsl.s < 0.08 ? Qt.hsla(0, 0, mid, 1.0) : Qt.hsla(hsl.h, sUsed, mid, 1.0)
+            if (_relLum(testC) > maxY) {
+                hi = mid
+            } else {
+                lo = mid
+            }
+        }
+        return hsl.s < 0.08 ? Qt.hsla(0, 0, lo, 1.0) : Qt.hsla(hsl.h, sUsed, lo, 1.0)
+    }
+
+    function packHeaderInk(pc) {
+        if (!pc) return accent
+        return packChipText(pc, isDarkMode, accent, accent)
+    }
+
+    function packHeaderTint(pc) {
+        if (!pc) return bgSelected
+        if (isDarkMode) {
+            return mixColor(bgCard, _clampMinL(pc, 0.58, bgSelected), 0.12)
+        }
+        return mixColor(pc, "#FFFFFF", 0.92)
+    }
+
+    function packHeaderLine(pc) {
+        if (!pc) return accent
+        var base = isDarkMode ? mixColor(pc, "#FFFFFF", 0.10) : mixColor(pc, "#000000", 0.10)
+        return _clampMinL(base, isDarkMode ? 0.58 : 0.38, accent)
+    }
+
+    function packSelectedBody(pc) {
+        if (!pc) return bgSelected
+        return mixColor(bgCard, packHeaderTint(pc), isDarkMode ? 0.45 : 0.25)
+    }
+
+    function packSelectedBand(pc) {
+        if (isDarkMode) return packHeaderTint(pc)
+        if (!pc) return mixColor(bgSelected, accent, 0.14)
+        return _clampContrastLightBand(mixColor(pc, "#FFFFFF", 0.87), packSelectedBody(pc), 1.22, 0.65)
+    }
+
+    function packSelectedRing(pc) {
+        if (!pc) return alpha(accent, isDarkMode ? 0.16 : 0.08)
+        return alpha(packHeaderLine(pc), isDarkMode ? 0.22 : 0.16)
+    }
+
+    function packSelectedSub(pc) {
+        if (!pc) return textSecondary
+        return isDarkMode
+            ? _packTone(pc, 0.74, 0.30, 0.55, textSecondary)
+            : _packTone(pc, 0.31, 0.35, 0.60, textSecondary)
+    }
+
+    function packSelectedVersionBg(pc) {
+        if (!pc) return isDarkMode ? alpha(accent, 0.30) : Qt.rgba(1, 1, 1, 0.72)
+        return isDarkMode
+            ? mixColor(packHeaderTint(pc), packHeaderLine(pc), 0.22)
+            : Qt.rgba(1, 1, 1, 0.72)
+    }
+
+    function packSelectedDivider(pc) {
+        return alpha(pc ? packHeaderInk(pc) : textPrimary, isDarkMode ? 0.30 : 0.25)
+    }
+
+    function packSelectedTileBorder(pc) {
+        if (!pc) return borderDivider
+        return isDarkMode
+            ? mixColor(bgCard, packHeaderLine(pc), 0.28)
+            : mixColor("#FFFFFF", packHeaderLine(pc), 0.30)
+    }
+
+    // FR.PM / CLR / ALL 의 ALL 숫자 색. 팩 대시보드 헤더와 펼친 팩 항목이 같이 쓰며,
+    // 접힌 팩 항목(list view 팩 목록)의 ALL 색과 같은 textMuted 로 통일한다.
+    function packAllCountColor(pc) {
+        return textMuted
+    }
+
+    // 팩 대시보드(detailed view) 카드 테두리·내부 구분선. 라이트만 packSelectedTileBorder 보다 진하게
+    // (list view 팩 항목의 packHeaderLine 보다는 옅게). 다크는 packSelectedTileBorder 와 같다.
+    function packDashboardTileBorder(pc) {
+        if (!pc) return borderDivider
+        return isDarkMode
+            ? packSelectedTileBorder(pc)
+            : mixColor("#FFFFFF", packHeaderLine(pc), 0.45)
+    }
+
+    function packHeroChipBg(pc) {
+        if (!pc) return alpha(badgeVerBg, 0.65)
+        var sMin = isDarkMode ? 0.30 : 0.35
+        var sMax = isDarkMode ? 0.55 : 0.60
+        return alpha(_packTone(pc, 0.30, sMin, sMax, badgeVerBg), 0.70)
+    }
+
+    function packHeroChipBorder(pc) {
+        if (!pc) return alpha(badgeVerBorder, 0.80)
+        var sMin = isDarkMode ? 0.30 : 0.35
+        var sMax = isDarkMode ? 0.55 : 0.60
+        return alpha(_packTone(pc, 0.70, sMin, sMax, badgeVerBorder), 0.70)
+    }
+
+    function packHeroChipText(pc) {
+        if (!pc) return badgeVerText
+        var sMin = isDarkMode ? 0.30 : 0.35
+        var sMax = isDarkMode ? 0.55 : 0.60
+        return _packTone(pc, 0.88, sMin, sMax, badgeVerText)
+    }
+
+    function packHeroWash(pc) {
+        if (!pc) return "transparent"
+        return alpha(pc, isDarkMode ? 0.07 : 0.09)
+    }
+
+    function packRowHover(pc) {
+        if (!pc) return bgItemHover
+        return alpha(packHeaderLine(pc), 0.08)
     }
 
 }

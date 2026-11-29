@@ -6,18 +6,43 @@ import QtQuick.Effects
 ColumnLayout {
     id: packDashboardPage
     Layout.fillWidth: true
-    spacing: 16
+    spacing: 0
 
     property var currentPack: null
+    property real availableHeight: 0
     property bool isNarrow: (statsRoot && statsRoot.isNarrow) ? statsRoot.isNarrow : false
     property bool isDiffCramped: (statsRoot && statsRoot.isDiffCramped) ? statsRoot.isDiffCramped : false
     property var statsRoot: null
     property string titleFontFamily: (statsRoot && statsRoot.titleFontFamily) ? statsRoot.titleFontFamily : ((typeof embeddedTitleFontFamily === "string" && embeddedTitleFontFamily.length > 0) ? embeddedTitleFontFamily : "Segoe UI")
-    // NOTE: statistics_ui.qml에서 `statsRoot: statsRoot`로 전달하면 자기 자신의 프로퍼티(null)로 해석되어
-    // statsRoot를 통한 thumbnailVersion은 항상 0에 고정된다. 썸네일 다운로드 완료 통지를 받으려면
-    // 컨텍스트 핸들러의 thumbnailVersion(NOTIFY 시그널 보유)을 직접 바인딩해야 한다.
+    // NOTE: statistics_ui.qml은 statsRoot를 `statisticsRootItem`으로 넘긴다(`statsRoot: statsRoot`는 이 객체 자신의
+    // 프로퍼티로 해석되어 null이 된다). thumbnailVersion은 썸네일 다운로드 완료 통지를 바로 받도록
+    // 컨텍스트 핸들러의 thumbnailVersion(NOTIFY 시그널 보유)에 직접 바인딩한다.
     property int thumbnailVersion: statsHandler ? statsHandler.thumbnailVersion : (statisticsHandler ? statisticsHandler.thumbnailVersion : 0)
     property var packDashboardScrollView: this
+    readonly property string packColor: (currentPack && (currentPack.color || currentPack.pack_color)) ? String(currentPack.color || currentPack.pack_color) : ""
+    readonly property real minTop5CardHeight: bestPotCard.minTop5Height
+    readonly property real topRecordsHeight: {
+        if (isNarrow || availableHeight <= 0) return minTop5CardHeight
+        var pad = isNarrow ? 12 : 20
+        var fixedHeight = packHeroCard.implicitHeight + (pad * 2) + (packDashboardBodyColumn.spacing * 2) + dualGraphLayout.implicitHeight + statsGrid.implicitHeight
+        return Math.max(minTop5CardHeight, availableHeight - fixedHeight)
+    }
+
+    function isValidSongRef(songRef) {
+        if (songRef === undefined || songRef === null || typeof songRef === "boolean") return false
+        if (typeof songRef === "number") return isFinite(songRef) && songRef >= 0
+        return String(songRef).trim() !== ""
+    }
+
+    function openPackSong(songRef, diffIndex) {
+        var packId = packDashboardScrollView.currentPack ? packDashboardScrollView.currentPack.id : ""
+        if (typeof statisticsHandler !== "undefined" && statisticsHandler && packId && isValidSongRef(songRef)) {
+            statisticsHandler.selectPackSong(packId, songRef, diffIndex)
+            if (isNarrow && typeof mobileStack !== "undefined" && typeof detailPageComponent !== "undefined") {
+                mobileStack.push(detailPageComponent)
+            }
+        }
+    }
 
     // Aliases for external reference & contract preservation
     property alias packHeroCard: packHeroCard
@@ -30,65 +55,129 @@ ColumnLayout {
     property alias dualGraphLayout: dualGraphLayout
     property alias songStatsRow: songStatsRow
 
-                            // 1. Pack Hero Card
+                            // 1. Pack Hero Card (Flush top/left/right with top-rounded mask matching Song Detail header)
                             Rectangle {
                                 id: packHeroCard
+                                objectName: "packHeroCard"
                                 Layout.fillWidth: true
                                 implicitHeight: heroCardColLayout.implicitHeight + (isNarrow ? 24 : 40)
                                 Layout.preferredHeight: implicitHeight
-                                radius: 16
+                                radius: 0
                                 color: "transparent"
-                                border.width: 1
-                                border.color: Theme.borderDivider
+                                border.width: 0
                                 clip: true
 
-                                // 카드를 항상 하나의 텍스처로 합성한 뒤 opacity를 적용한다.
-                                // (개별 자식 opacity 적용 시 딤 오버레이가 이미지보다 먼저 옅어져 다크모드에서 썸네일이 순간적으로 밝아짐)
-                                layer.enabled: true
-                                layer.smooth: true
-
-                                // 1. Fallback Background
-                                Rectangle {
+                                // Background with Top-Rounded Corners (matches StatisticsSongDetailView header)
+                                Item {
+                                    id: packHeroBgClip
                                     anchors.fill: parent
-                                    color: Theme.bannerFallback
+                                    clip: true
+
+                                    Item {
+                                        id: packHeroMaskItem
+                                        objectName: "packHeroMaskItem"
+                                        width: parent.width
+                                        height: parent.height + (isNarrow ? 0 : 20)
+                                        visible: false
+                                        layer.enabled: Boolean(currentPack)
+                                        layer.smooth: true
+                                        layer.samples: 4
+
+                                        Rectangle {
+                                            id: packHeroMaskRect
+                                            objectName: "packHeroMaskRect"
+                                            anchors.fill: parent
+                                            radius: isNarrow ? 0 : 20
+                                            color: Theme.textTitle
+                                            antialiasing: true
+                                            smooth: true
+                                        }
+                                    }
+
+                                    Item {
+                                        id: packHeroBgWrapper
+                                        objectName: "packHeroBgWrapper"
+                                        width: parent.width
+                                        height: parent.height + (isNarrow ? 0 : 20)
+                                        layer.enabled: Boolean(currentPack)
+                                        layer.smooth: true
+                                        layer.samples: 4
+                                        layer.effect: MultiEffect {
+                                            maskEnabled: true
+                                            maskSource: packHeroMaskItem
+                                            maskThresholdMin: 0.3
+                                            maskSpreadAtMin: 0.2
+                                        }
+
+                                        // 1. Fallback Background
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            color: Theme.bannerFallback
+                                        }
+
+                                        // 2. Blurred Background Image (Most Played Song Thumbnail)
+                                        Image {
+                                            id: packHeroBgImage
+                                            anchors.fill: parent
+                                            anchors.margins: -20
+                                            asynchronous: true
+                                            cache: true
+                                            source: {
+                                                var _v = thumbnailVersion
+                                                if (!packDashboardScrollView.currentPack) return ""
+                                                var p = packDashboardScrollView.currentPack
+                                                if (p.most_played_jacket_path) {
+                                                    return "file:///" + p.most_played_jacket_path.replace(/\\/g, "/")
+                                                }
+                                                if (statsHandler && p.most_played_song_id) {
+                                                    return statsHandler.getThumbnailPathForDifficulty(p.most_played_song_id, p.most_played_thumb_diff !== undefined ? p.most_played_thumb_diff : 2)
+                                                }
+                                                return ""
+                                            }
+                                            fillMode: Image.PreserveAspectCrop
+                                            antialiasing: true
+                                            visible: status === Image.Ready
+
+                                            layer.enabled: visible
+                                            layer.effect: MultiEffect {
+                                                blurEnabled: true
+                                                blur: 0.3
+                                                saturation: 0.8
+                                            }
+                                        }
+
+                                        // 3. Dimming Overlay
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            anchors.margins: -2
+                                            color: Theme.overlay
+                                        }
+
+                                        // 4. Pack Color Wash Overlay
+                                        Rectangle {
+                                            id: packHeroWashLayer
+                                            objectName: "packHeroWashLayer"
+                                            anchors.fill: parent
+                                            color: Theme.packHeroWash(packDashboardPage.packColor)
+                                        }
+                                    }
                                 }
 
-                                // 2. Blurred Background Image (Most Played Song Thumbnail)
-                                Image {
-                                    id: packHeroBgImage
-                                    anchors.fill: parent
-                                    anchors.margins: -20
-                                    asynchronous: true
-                                    cache: true
-                                    source: {
-                                        var _v = thumbnailVersion
-                                        if (!packDashboardScrollView.currentPack) return ""
-                                        var p = packDashboardScrollView.currentPack
-                                        if (p.most_played_jacket_path) {
-                                            return "file:///" + p.most_played_jacket_path.replace(/\\/g, "/")
-                                        }
-                                        if (statsHandler && p.most_played_song_id) {
-                                            return statsHandler.getThumbnailPathForDifficulty(p.most_played_song_id, p.most_played_thumb_diff !== undefined ? p.most_played_thumb_diff : 2)
-                                        }
-                                        return ""
-                                    }
-                                    fillMode: Image.PreserveAspectCrop
-                                    antialiasing: true
-                                    visible: status === Image.Ready
-
-                                    layer.enabled: visible
-                                    layer.effect: MultiEffect {
-                                        blurEnabled: true
-                                        blur: 0.6
-                                        saturation: 0.8
-                                    }
-                                }
-
-                                // 3. Dimming Overlay
+                                // 5. Pack Color Bottom Accent Line (full-width flush at bottom)
                                 Rectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: -2
-                                    color: Theme.overlay
+                                    id: packHeroBottomLine
+                                    objectName: "packHeroBottomLine"
+                                    z: 2
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 0
+                                    anchors.rightMargin: 0
+                                    anchors.bottomMargin: 0
+                                    height: 3
+                                    radius: 0
+                                    visible: Boolean(packDashboardPage.packColor)
+                                    color: Theme.packHeaderLine(packDashboardPage.packColor)
                                 }
 
                                 ColumnLayout {
@@ -119,13 +208,14 @@ ColumnLayout {
                                                     color: Theme.detailHeaderTitle
                                                     elide: Text.ElideRight
                                                     Layout.fillWidth: false
-                                                    Layout.maximumWidth: Math.max(0, parent.width - heroPackFavButton.width - parent.spacing)
+                                                    Layout.maximumWidth: Math.max(0, heroCardColLayout.width - heroProgressCard.Layout.preferredWidth - 16 - heroPackFavButton.Layout.preferredWidth - parent.spacing)
                                                 }
 
                                                 // Pack Favorite Button right next to pack name (28x28)
                                                 Rectangle {
                                                     id: heroPackFavButton
-                                                    visible: Boolean(packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.name)
+                                                    visible: Boolean(packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.name
+                                                        && packDashboardScrollView.currentPack.isPackFavoritable !== false)
                                                     Layout.preferredWidth: 28
                                                     Layout.preferredHeight: 28
                                                     Layout.alignment: Qt.AlignVCenter
@@ -136,11 +226,7 @@ ColumnLayout {
                                                     color: {
                                                         if (heroPackFavMouse.pressed) return "transparent"
                                                         var isHovered = heroPackFavMouse.containsMouse
-                                                        if (Theme.isDarkMode) {
-                                                            return isHovered ? Theme.alpha("#FFFFFF", 0.30) : Theme.alpha("#FFFFFF", 0.15)
-                                                        } else {
-                                                            return isHovered ? Theme.alpha("#000000", 0.30) : Theme.alpha("#000000", 0.15)
-                                                        }
+                                                        return isHovered ? Theme.heroActionBgHover : Theme.heroActionBg
                                                     }
                                                     Behavior on color { ColorAnimation { duration: 150 } }
 
@@ -181,20 +267,23 @@ ColumnLayout {
 
                                                 // Version
                                                 Rectangle {
+                                                    id: heroVersionChip
+                                                    objectName: "heroVersionChip"
                                                     visible: Boolean(packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.version)
                                                     implicitWidth: heroVerText.implicitWidth + 18
                                                     implicitHeight: 24
                                                     radius: 12
-                                                    color: Theme.alpha(Theme.badgeVerBg, 0.65)
-                                                    border.color: Theme.alpha(Theme.badgeVerBorder, 0.80)
+                                                    color: Theme.packHeroChipBg(packDashboardPage.packColor)
+                                                    border.color: Theme.packHeroChipBorder(packDashboardPage.packColor)
                                                     border.width: 1
                                                     Layout.alignment: Qt.AlignVCenter
 
                                                     Text {
                                                         id: heroVerText
+                                                        objectName: "heroVersionText"
                                                         anchors.centerIn: parent
                                                         text: "v" + (packDashboardScrollView.currentPack ? (packDashboardScrollView.currentPack.version || "") : "")
-                                                        color: Theme.badgeVerText
+                                                        color: Theme.packHeroChipText(packDashboardPage.packColor)
                                                         font.pixelSize: 11
                                                         font.bold: true
                                                     }
@@ -222,10 +311,7 @@ ColumnLayout {
                                                 var p = packDashboardScrollView.currentPack
                                                 if (p && (p.color || p.pack_color)) {
                                                     var c = p.color || p.pack_color
-                                                    if (Theme.isDarkMode) {
-                                                        return Theme.alpha(c, 0.22)
-                                                    }
-                                                    return heroProgressCard.getLightModePackBgColor(c, false)
+                                                    return Theme.packHeroBg(c, Theme.isDarkMode, false)
                                                 }
                                                 return Theme.bgCard
                                             }
@@ -236,95 +322,6 @@ ColumnLayout {
                                                     return Theme.alpha(p.color || p.pack_color, 0.80)
                                                 }
                                                 return Theme.borderDivider
-                                            }
-
-                                            // Helper to convert hex pack color to accessible pastel tone (Dark mode: L=0.88)
-                                            function getPastelColor(hexColor, isDark) {
-                                                if (!hexColor) return Theme.textMuted
-                                                try {
-                                                    var c = Qt.color(hexColor)
-                                                    var r = c.r, g = c.g, b = c.b
-                                                    var max = Math.max(r, g, b), min = Math.min(r, g, b)
-                                                    var h = 0, s = 0, l = (max + min) / 2
-                                                    if (max === min) {
-                                                        h = s = 0
-                                                    } else {
-                                                        var d = max - min
-                                                        s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-                                                        switch (max) {
-                                                            case r: h = (g - b) / d + (g < b ? 6 : 0); break
-                                                            case g: h = (b - r) / d + 2; break
-                                                            case b: h = (r - g) / d + 4; break
-                                                        }
-                                                        h /= 6
-                                                    }
-                                                    var targetL = 0.88
-                                                    if (s < 0.08) {
-                                                        return Qt.hsla(0, 0, targetL, 1.0)
-                                                    }
-                                                    var targetS = Math.min(s, 0.65)
-                                                    targetS = Math.max(targetS, 0.40)
-                                                    return Qt.hsla(h, targetS, targetL, 1.0)
-                                                } catch (e) {
-                                                    return Theme.textMuted
-                                                }
-                                            }
-
-                                            // Helper to get dark pastel text color for light mode (black mixed with pastel tone: L=0.18)
-                                            function getDarkPastelColor(hexColor) {
-                                                if (!hexColor) return Theme.textMuted
-                                                try {
-                                                    var c = Qt.color(hexColor)
-                                                    var r = c.r, g = c.g, b = c.b
-                                                    var max = Math.max(r, g, b), min = Math.min(r, g, b)
-                                                    var h = 0, s = 0, l = (max + min) / 2
-                                                    if (max !== min) {
-                                                        var d = max - min
-                                                        s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-                                                        switch (max) {
-                                                            case r: h = (g - b) / d + (g < b ? 6 : 0); break
-                                                            case g: h = (b - r) / d + 2; break
-                                                            case b: h = (r - g) / d + 4; break
-                                                        }
-                                                        h /= 6
-                                                    }
-                                                    var targetL = 0.18 // Dark base (tinted black)
-                                                    if (s < 0.08) {
-                                                        return Qt.hsla(0, 0, targetL, 1.0)
-                                                    }
-                                                    var targetS = Math.min(Math.max(s, 0.40), 0.65)
-                                                    return Qt.hsla(h, targetS, targetL, 1.0)
-                                                } catch (e) {
-                                                    return "#1A1A20"
-                                                }
-                                            }
-
-                                            // Helper to get light mode pack background (increased brightness and white-mix: L=0.88, S<=0.20, Alpha=0.85)
-                                            function getLightModePackBgColor(hexColor, containsMouse) {
-                                                if (!hexColor) return containsMouse ? Theme.alpha(Theme.bgCard, 0.94) : Theme.alpha(Theme.bgCard, 0.85)
-                                                try {
-                                                    var c = Qt.color(hexColor)
-                                                    var r = c.r, g = c.g, b = c.b
-                                                    var max = Math.max(r, g, b), min = Math.min(r, g, b)
-                                                    var h = 0, s = 0, l = (max + min) / 2
-                                                    if (max !== min) {
-                                                        var d = max - min
-                                                        s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-                                                        switch (max) {
-                                                            case r: h = (g - b) / d + (g < b ? 6 : 0); break
-                                                            case g: h = (b - r) / d + 2; break
-                                                            case b: h = (r - g) / d + 4; break
-                                                        }
-                                                        h /= 6
-                                                    }
-                                                    var targetL = Math.max(l + (1.0 - l) * 0.60, 0.88)
-                                                    var targetS = Math.min(s * 0.50, 0.20)
-                                                    var brightColor = (s < 0.08) ? Qt.hsla(0, 0, targetL, 1.0) : Qt.hsla(h, targetS, targetL, 1.0)
-                                                    var alphaVal = containsMouse ? 0.94 : 0.85
-                                                    return Theme.alpha(brightColor, alphaVal)
-                                                } catch (e) {
-                                                    return Theme.alpha(hexColor, containsMouse ? 0.94 : 0.85)
-                                                }
                                             }
 
                                             // Helper to tint a base color towards a tint color by weight (0.0: pure base, 1.0: pure tint)
@@ -347,7 +344,7 @@ ColumnLayout {
                                                 var p = packDashboardScrollView.currentPack
                                                 if (p && (p.color || p.pack_color)) {
                                                     var c = p.color || p.pack_color
-                                                    return Theme.isDarkMode ? heroProgressCard.getPastelColor(c, true) : heroProgressCard.getDarkPastelColor(c)
+                                                    return Theme.packChipText(c, Theme.isDarkMode, Theme.textMuted, "#1A1A20")
                                                 }
                                                 return Theme.textMuted
                                             }
@@ -394,13 +391,7 @@ ColumnLayout {
                                                     }
 
                                                     // 기본 ALL 대표색
-                                                    readonly property color baseAllColor: {
-                                                        var hasPack = currentPack && (currentPack.color || currentPack.pack_color)
-                                                        if (Theme.isDarkMode) {
-                                                            return hasPack ? heroProgressCard.tintColor(Theme.textMuted, heroProgressCard.labelColor, 0.30) : Theme.textMuted
-                                                        }
-                                                        return "#4B5563"
-                                                    }
+                                                    readonly property color baseAllColor: Theme.packAllCountColor(currentPack ? (currentPack.color || currentPack.pack_color || "") : "")
 
                                                     // 기본 슬래시 색상
                                                     readonly property color defaultSlashColor: Theme.isDarkMode ? Theme.textMuted : "#6B7280"
@@ -431,324 +422,73 @@ ColumnLayout {
                             }
                         }
 
-                            // 2. Song-Based Statistics 3-Card Row (Best Potential, Best Score, Most Played)
+                            // Body area below flush header (preserves 20px / 12px margins)
+                            ColumnLayout {
+                                id: packDashboardBodyColumn
+                                objectName: "packDashboardBodyColumn"
+                                Layout.fillWidth: true
+                                Layout.topMargin: isNarrow ? 12 : 20
+                                Layout.leftMargin: isNarrow ? 12 : 20
+                                Layout.rightMargin: isNarrow ? 12 : 20
+                                Layout.bottomMargin: isNarrow ? 12 : 20
+                                spacing: 16
+
+                            // 2. Song-Based Statistics 3-Card Row (Top Records: Best Potential, Best Score, Most Played)
                             GridLayout {
                                 id: songStatsRow
+                                objectName: "songStatsRow"
                                 Layout.fillWidth: true
-                                Layout.topMargin: 12
+                                Layout.preferredHeight: packDashboardPage.isNarrow ? -1 : packDashboardPage.topRecordsHeight
                                 columns: isNarrow ? 1 : 3
                                 columnSpacing: 10
                                 rowSpacing: 10
 
                                 // Card 1: Best Potential
-                                Rectangle {
+                                PackTopRecordsCard {
                                     id: bestPotCard
+                                    objectName: "bestPotCard"
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 104
-                                    radius: 12
-                                    color: potCardMouse.containsMouse ? Theme.bgItemHover : Theme.bgButton
-                                    border.width: 1
-                                    border.color: Theme.borderDivider
-
-                                    property var potRecord: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.top_potential) ? packDashboardScrollView.currentPack.top_potential : null
-
-                                    ColumnLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 6
-
-                                        Text {
-                                            text: "Best Potential"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            color: Theme.textSecondary
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            Layout.fillHeight: true
-                                            spacing: 10
-
-                                            // Thumbnail
-                                            Rectangle {
-                                                Layout.preferredWidth: 56
-                                                Layout.preferredHeight: 56
-                                                radius: 8
-                                                clip: true
-                                                color: "transparent"
-
-                                                Image {
-                                                    id: potThumbImage
-                                                    anchors.fill: parent
-                                                    asynchronous: true
-                                                    cache: true
-                                                    source: {
-                                                        var _v = thumbnailVersion
-                                                        return (statsHandler && bestPotCard.potRecord && (bestPotCard.potRecord.potential > 0 || bestPotCard.potRecord.value > 0) && bestPotCard.potRecord.song_id) ? statsHandler.getThumbnailPathForDifficulty(bestPotCard.potRecord.song_id, bestPotCard.potRecord.diff_index) : ""
-                                                    }
-                                                    fillMode: Image.PreserveAspectCrop
-                                                    smooth: true
-                                                    antialiasing: true
-                                                    visible: status === Image.Ready
-                                                }
-
-
-                                            }
-
-                                            // Right details
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 2
-
-                                                Text {
-                                                    text: bestPotCard.potRecord && (bestPotCard.potRecord.potential > 0 || bestPotCard.potRecord.value > 0) ? Number(bestPotCard.potRecord.potential !== undefined ? bestPotCard.potRecord.potential : bestPotCard.potRecord.value).toFixed(2) : "-"
-                                                    font.pixelSize: 16
-                                                    font.bold: true
-                                                    color: Theme.textPrimary
-                                                }
-
-                                                Text {
-                                                    text: bestPotCard.potRecord && (bestPotCard.potRecord.potential > 0 || bestPotCard.potRecord.value > 0) ? (bestPotCard.potRecord.song_title || "-") : "-"
-                                                    font.pixelSize: 11
-                                                    color: Theme.textPrimary
-                                                    elide: Text.ElideRight
-                                                    Layout.fillWidth: true
-                                                }
-
-                                                Text {
-                                                    text: bestPotCard.potRecord && (bestPotCard.potRecord.potential > 0 || bestPotCard.potRecord.value > 0) ? (bestPotCard.potRecord.diff_with_level || (bestPotCard.potRecord.diff_name + (bestPotCard.potRecord.level_str ? (" " + bestPotCard.potRecord.level_str) : ""))) : "-"
-                                                    font.pixelSize: 11
-                                                    font.bold: true
-                                                    color: (bestPotCard.potRecord && (bestPotCard.potRecord.potential > 0 || bestPotCard.potRecord.value > 0)) ? Theme.getDiffColor(bestPotCard.potRecord.diff_color_tag) : Theme.textMuted
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: potCardMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: (bestPotCard.potRecord && bestPotCard.potRecord.song_id) ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: {
-                                            var packId = packDashboardScrollView.currentPack ? packDashboardScrollView.currentPack.id : ""
-                                            var diff = (bestPotCard.potRecord && bestPotCard.potRecord.diff_index !== undefined) ? bestPotCard.potRecord.diff_index : -1
-                                            if (statisticsHandler && packId && bestPotCard.potRecord && bestPotCard.potRecord.song_id) {
-                                                statisticsHandler.selectPackSong(packId, bestPotCard.potRecord.song_id, diff)
-                                                if (isNarrow && typeof mobileStack !== "undefined" && typeof detailPageComponent !== "undefined") {
-                                                    mobileStack.push(detailPageComponent)
-                                                }
-                                            }
-                                        }
-                                    }
+                                    Layout.fillHeight: !packDashboardPage.isNarrow
+                                    Layout.preferredHeight: packDashboardPage.topRecordsHeight
+                                    title: "Best Potential"
+                                    kind: "potential"
+                                    packColor: packDashboardPage.packColor
+                                    packId: packDashboardScrollView.currentPack ? (packDashboardScrollView.currentPack.id || "") : ""
+                                    thumbnailVersion: packDashboardPage.thumbnailVersion
+                                    records: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.top_potential_list) ? packDashboardScrollView.currentPack.top_potential_list : []
+                                    onRecordClicked: (songRef, diffIndex) => packDashboardPage.openPackSong(songRef, diffIndex)
                                 }
 
                                 // Card 2: Best Score
-                                Rectangle {
+                                PackTopRecordsCard {
                                     id: bestScoreCard
+                                    objectName: "bestScoreCard"
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 104
-                                    radius: 12
-                                    color: scoreCardMouse.containsMouse ? Theme.bgItemHover : Theme.bgButton
-                                    border.width: 1
-                                    border.color: Theme.borderDivider
-
-                                    property var scoreRecord: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.top_score) ? packDashboardScrollView.currentPack.top_score : null
-
-                                    ColumnLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 6
-
-                                        Text {
-                                            text: "Best Score"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            color: Theme.textSecondary
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            Layout.fillHeight: true
-                                            spacing: 10
-
-                                            // Thumbnail
-                                            Rectangle {
-                                                Layout.preferredWidth: 56
-                                                Layout.preferredHeight: 56
-                                                radius: 8
-                                                clip: true
-                                                color: "transparent"
-
-                                                Image {
-                                                    id: scoreThumbImage
-                                                    anchors.fill: parent
-                                                    asynchronous: true
-                                                    cache: true
-                                                    source: {
-                                                        var _v = thumbnailVersion;
-                                                        return (statsHandler && bestScoreCard.scoreRecord && ((bestScoreCard.scoreRecord.score !== undefined && bestScoreCard.scoreRecord.score > 0) || (bestScoreCard.scoreRecord.value !== undefined && bestScoreCard.scoreRecord.value > 0)) && bestScoreCard.scoreRecord.song_id) ? statsHandler.getThumbnailPathForDifficulty(bestScoreCard.scoreRecord.song_id, bestScoreCard.scoreRecord.diff_index) : ""
-                                                    }
-                                                    fillMode: Image.PreserveAspectCrop
-                                                    smooth: true
-                                                    antialiasing: true
-                                                    visible: status === Image.Ready
-                                                }
-
-
-                                            }
-
-                                            // Right details
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 2
-
-                                                Text {
-                                                    text: (bestScoreCard.scoreRecord && ((bestScoreCard.scoreRecord.score !== undefined && bestScoreCard.scoreRecord.score > 0) || (bestScoreCard.scoreRecord.value !== undefined && bestScoreCard.scoreRecord.value > 0))) ? Number(bestScoreCard.scoreRecord.score !== undefined ? bestScoreCard.scoreRecord.score : bestScoreCard.scoreRecord.value).toLocaleString(Qt.locale("en_US"), 'f', 0) : "-"
-                                                    font.pixelSize: 16
-                                                    font.bold: true
-                                                    color: (bestScoreCard.scoreRecord && bestScoreCard.scoreRecord.is_max) ? Theme.maxHighlight : Theme.textPrimary
-                                                }
-
-                                                Text {
-                                                    text: (bestScoreCard.scoreRecord && ((bestScoreCard.scoreRecord.score !== undefined && bestScoreCard.scoreRecord.score > 0) || (bestScoreCard.scoreRecord.value !== undefined && bestScoreCard.scoreRecord.value > 0))) ? (bestScoreCard.scoreRecord.song_title || "-") : "-"
-                                                    font.pixelSize: 11
-                                                    color: Theme.textPrimary
-                                                    elide: Text.ElideRight
-                                                    Layout.fillWidth: true
-                                                }
-
-                                                Text {
-                                                    text: (bestScoreCard.scoreRecord && ((bestScoreCard.scoreRecord.score !== undefined && bestScoreCard.scoreRecord.score > 0) || (bestScoreCard.scoreRecord.value !== undefined && bestScoreCard.scoreRecord.value > 0))) ? (bestScoreCard.scoreRecord.diff_with_level || (bestScoreCard.scoreRecord.diff_name + (bestScoreCard.scoreRecord.level_str ? (" " + bestScoreCard.scoreRecord.level_str) : ""))) : "-"
-                                                    font.pixelSize: 11
-                                                    font.bold: true
-                                                    color: (bestScoreCard.scoreRecord && ((bestScoreCard.scoreRecord.score !== undefined && bestScoreCard.scoreRecord.score > 0) || (bestScoreCard.scoreRecord.value !== undefined && bestScoreCard.scoreRecord.value > 0))) ? Theme.getDiffColor(bestScoreCard.scoreRecord.diff_color_tag) : Theme.textMuted
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: scoreCardMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: (bestScoreCard.scoreRecord && bestScoreCard.scoreRecord.song_id) ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: {
-                                            var packId = packDashboardScrollView.currentPack ? packDashboardScrollView.currentPack.id : ""
-                                            var diff = (bestScoreCard.scoreRecord && bestScoreCard.scoreRecord.diff_index !== undefined) ? bestScoreCard.scoreRecord.diff_index : -1
-                                            if (statisticsHandler && packId && bestScoreCard.scoreRecord && bestScoreCard.scoreRecord.song_id) {
-                                                statisticsHandler.selectPackSong(packId, bestScoreCard.scoreRecord.song_id, diff)
-                                                if (isNarrow && typeof mobileStack !== "undefined" && typeof detailPageComponent !== "undefined") {
-                                                    mobileStack.push(detailPageComponent)
-                                                }
-                                            }
-                                        }
-                                    }
+                                    Layout.fillHeight: !packDashboardPage.isNarrow
+                                    Layout.preferredHeight: packDashboardPage.topRecordsHeight
+                                    title: "Best Score"
+                                    kind: "score"
+                                    packColor: packDashboardPage.packColor
+                                    packId: packDashboardScrollView.currentPack ? (packDashboardScrollView.currentPack.id || "") : ""
+                                    thumbnailVersion: packDashboardPage.thumbnailVersion
+                                    records: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.top_score_list) ? packDashboardScrollView.currentPack.top_score_list : []
+                                    onRecordClicked: (songRef, diffIndex) => packDashboardPage.openPackSong(songRef, diffIndex)
                                 }
 
                                 // Card 3: Most Played
-                                Rectangle {
+                                PackTopRecordsCard {
                                     id: mostPlayedCard
+                                    objectName: "mostPlayedCard"
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 104
-                                    radius: 12
-                                    color: mostCardMouse.containsMouse ? Theme.bgItemHover : Theme.bgButton
-                                    border.width: 1
-                                    border.color: Theme.borderDivider
-
-                                    ColumnLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 6
-
-                                        Text {
-                                            text: "Most Played"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            color: Theme.textSecondary
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            Layout.fillHeight: true
-                                            spacing: 10
-
-                                            // Thumbnail (56x56)
-                                            Rectangle {
-                                                Layout.preferredWidth: 56
-                                                Layout.preferredHeight: 56
-                                                radius: 8
-                                                clip: true
-                                                color: "transparent"
-
-                                                Image {
-                                                    id: mostPlayedThumbImage
-                                                    anchors.fill: parent
-                                                    asynchronous: true
-                                                    cache: true
-                                                    source: {
-                                                        var _v = thumbnailVersion;
-                                                        if (!packDashboardScrollView.currentPack) return ""
-                                                        var p = packDashboardScrollView.currentPack
-                                                        if (p.most_played_jacket_path) {
-                                                            return "file:///" + p.most_played_jacket_path.replace(/\\/g, "/")
-                                                        }
-                                                        if (statsHandler && p.most_played_song_id) {
-                                                            return statsHandler.getThumbnailPathForDifficulty(p.most_played_song_id, p.most_played_thumb_diff !== undefined ? p.most_played_thumb_diff : 2)
-                                                        }
-                                                        return ""
-                                                    }
-                                                    fillMode: Image.PreserveAspectCrop
-                                                    smooth: true
-                                                    antialiasing: true
-                                                    visible: status === Image.Ready
-                                                }
-
-
-                                            }
-
-                                            // Right details (곡명 + 플레이수)
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 4
-                                                Layout.alignment: Qt.AlignVCenter
-
-                                                Text {
-                                                    text: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.most_played_song_title) ? packDashboardScrollView.currentPack.most_played_song_title : "-"
-                                                    font.pixelSize: 13
-                                                    font.bold: true
-                                                    color: Theme.textPrimary
-                                                    elide: Text.ElideRight
-                                                    Layout.fillWidth: true
-                                                }
-
-                                                Text {
-                                                    property int playCnt: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.most_played_song_count !== undefined) ? packDashboardScrollView.currentPack.most_played_song_count : 0
-                                                    text: playCnt + (playCnt === 1 ? " play" : " plays")
-                                                    font.pixelSize: 12
-                                                    font.bold: true
-                                                    color: Theme.textSecondary
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: mostCardMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.most_played_song_id) ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: {
-                                            var p = packDashboardScrollView.currentPack
-                                            var diff = (p && p.most_played_thumb_diff !== undefined) ? p.most_played_thumb_diff : -1
-                                            if (statisticsHandler && p && p.id && p.most_played_song_id) {
-                                                statisticsHandler.selectPackSong(p.id, p.most_played_song_id, diff)
-                                                if (isNarrow && typeof mobileStack !== "undefined" && typeof detailPageComponent !== "undefined") {
-                                                    mobileStack.push(detailPageComponent)
-                                                }
-                                            }
-                                        }
-                                    }
+                                    Layout.fillHeight: !packDashboardPage.isNarrow
+                                    Layout.preferredHeight: packDashboardPage.topRecordsHeight
+                                    title: "Most Played"
+                                    kind: "plays"
+                                    packColor: packDashboardPage.packColor
+                                    packId: packDashboardScrollView.currentPack ? (packDashboardScrollView.currentPack.id || "") : ""
+                                    thumbnailVersion: packDashboardPage.thumbnailVersion
+                                    records: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.most_played_list) ? packDashboardScrollView.currentPack.most_played_list : []
+                                    onRecordClicked: (songRef, diffIndex) => packDashboardPage.openPackSong(songRef, diffIndex)
                                 }
                             }
 
@@ -757,7 +497,6 @@ ColumnLayout {
                             GridLayout {
                                 id: dualGraphLayout
                                 Layout.fillWidth: true
-                                Layout.topMargin: 12
                                 columns: isNarrow ? 1 : 2
                                 columnSpacing: 10
                                 rowSpacing: 10
@@ -852,12 +591,13 @@ ColumnLayout {
                                 // Left Card: Clear Status
                                 Rectangle {
                                     id: clearLampCard
+                                    objectName: "clearLampCard"
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 104
                                     radius: 12
-                                    color: Theme.bgButton
+                                    color: packDashboardPage.packColor ? Theme.packSelectedBody(packDashboardPage.packColor) : Theme.bgButton
                                     border.width: 1
-                                    border.color: Theme.borderDivider
+                                    border.color: packDashboardPage.packColor ? Theme.packDashboardTileBorder(packDashboardPage.packColor) : Theme.borderDivider
 
                                     property var lamps: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.lamp_counts) ? packDashboardScrollView.currentPack.lamp_counts : ({})
                                     property int totalCount: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.all_count > 0) ? packDashboardScrollView.currentPack.all_count : 0
@@ -896,10 +636,11 @@ ColumnLayout {
                                             Layout.fillWidth: true
 
                                             Text {
+                                                objectName: "cardTitle"
                                                 text: "Clear Status"
                                                 font.pixelSize: 12
                                                 font.bold: true
-                                                color: Theme.textSecondary
+                                                color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
                                             }
 
                                             Item { Layout.fillWidth: true }
@@ -936,7 +677,7 @@ ColumnLayout {
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 14
                                             radius: 6
-                                            color: Theme.isDarkMode ? "#252530" : "#E2E2E8"
+                                            color: Theme.gaugeTrackBg
                                             border.width: 1
                                             border.color: Theme.borderDivider
                                             clip: true
@@ -1005,12 +746,13 @@ ColumnLayout {
                                 // Right Card: Score Grade
                                 Rectangle {
                                     id: scoreGradeCard
+                                    objectName: "scoreGradeCard"
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 104
                                     radius: 12
-                                    color: Theme.bgButton
+                                    color: packDashboardPage.packColor ? Theme.packSelectedBody(packDashboardPage.packColor) : Theme.bgButton
                                     border.width: 1
-                                    border.color: Theme.borderDivider
+                                    border.color: packDashboardPage.packColor ? Theme.packDashboardTileBorder(packDashboardPage.packColor) : Theme.borderDivider
 
                                     property var grades: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.score_grade_counts) ? packDashboardScrollView.currentPack.score_grade_counts : ({})
                                     property int totalCount: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.all_count > 0) ? packDashboardScrollView.currentPack.all_count : 0
@@ -1051,10 +793,11 @@ ColumnLayout {
                                             Layout.fillWidth: true
 
                                             Text {
+                                                objectName: "cardTitle"
                                                 text: "Score Grade"
                                                 font.pixelSize: 12
                                                 font.bold: true
-                                                color: Theme.textSecondary
+                                                color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
                                             }
 
                                             Item { Layout.fillWidth: true }
@@ -1091,7 +834,7 @@ ColumnLayout {
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 14
                                             radius: 6
-                                            color: Theme.isDarkMode ? "#252530" : "#E2E2E8"
+                                            color: Theme.gaugeTrackBg
                                             border.width: 1
                                             border.color: Theme.borderDivider
                                             clip: true
@@ -1160,21 +903,21 @@ ColumnLayout {
 
                             // 4. 4-Column Stats Grid (Average Score, FRAME, Play Time, This Year)
                             GridLayout {
+                                id: statsGrid
                                 Layout.fillWidth: true
-                                Layout.topMargin: 12
-                                Layout.bottomMargin: 16
                                 columns: isDiffCramped ? 2 : 4
                                 columnSpacing: 12
                                 rowSpacing: 12
 
                                 // Column 1: Average Score
                                 Rectangle {
+                                    objectName: "avgScoreCard"
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 104
                                     radius: 12
-                                    color: Theme.bgButton
+                                    color: packDashboardPage.packColor ? Theme.packSelectedBody(packDashboardPage.packColor) : Theme.bgButton
                                     border.width: 1
-                                    border.color: Theme.borderDivider
+                                    border.color: packDashboardPage.packColor ? Theme.packDashboardTileBorder(packDashboardPage.packColor) : Theme.borderDivider
 
                                     ColumnLayout {
                                         anchors.fill: parent
@@ -1182,10 +925,11 @@ ColumnLayout {
                                         spacing: 6
 
                                         Text {
+                                            objectName: "cardTitle"
                                             text: "Average Score"
                                             font.pixelSize: 12
                                             font.bold: true
-                                            color: Theme.textSecondary
+                                            color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
                                         }
 
                                         Text {
@@ -1200,12 +944,13 @@ ColumnLayout {
 
                                 // Column 2: FRAME
                                 Rectangle {
+                                    objectName: "frameCard"
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 104
                                     radius: 12
-                                    color: Theme.bgButton
+                                    color: packDashboardPage.packColor ? Theme.packSelectedBody(packDashboardPage.packColor) : Theme.bgButton
                                     border.width: 1
-                                    border.color: Theme.borderDivider
+                                    border.color: packDashboardPage.packColor ? Theme.packDashboardTileBorder(packDashboardPage.packColor) : Theme.borderDivider
 
                                     ColumnLayout {
                                         anchors.fill: parent
@@ -1213,16 +958,18 @@ ColumnLayout {
                                         spacing: 6
 
                                         Text {
+                                            objectName: "cardTitle"
                                             text: "FRAME"
                                             font.pixelSize: 12
                                             font.bold: true
-                                            color: Theme.textSecondary
+                                            color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
                                         }
 
                                         RowLayout {
                                             spacing: 2
                                             Layout.alignment: Qt.AlignVCenter
                                             Text {
+                                                objectName: "frameValueText"
                                                 text: String((packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.frame_count !== undefined) ? packDashboardScrollView.currentPack.frame_count : 0)
                                                 font.pixelSize: 20
                                                 font.bold: true
@@ -1242,12 +989,13 @@ ColumnLayout {
 
                                 // Column 3: Play Time
                                 Rectangle {
+                                    objectName: "playTimeCard"
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 104
                                     radius: 12
-                                    color: Theme.bgButton
+                                    color: packDashboardPage.packColor ? Theme.packSelectedBody(packDashboardPage.packColor) : Theme.bgButton
                                     border.width: 1
-                                    border.color: Theme.borderDivider
+                                    border.color: packDashboardPage.packColor ? Theme.packDashboardTileBorder(packDashboardPage.packColor) : Theme.borderDivider
 
                                     ColumnLayout {
                                         anchors.fill: parent
@@ -1255,10 +1003,11 @@ ColumnLayout {
                                         spacing: 6
 
                                         Text {
+                                            objectName: "cardTitle"
                                             text: "Play Time"
                                             font.pixelSize: 12
                                             font.bold: true
-                                            color: Theme.textSecondary
+                                            color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
                                         }
 
                                         Text {
@@ -1273,12 +1022,13 @@ ColumnLayout {
 
                                 // Column 4: This Year
                                 Rectangle {
+                                    objectName: "thisYearCard"
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 104
                                     radius: 12
-                                    color: Theme.bgButton
+                                    color: packDashboardPage.packColor ? Theme.packSelectedBody(packDashboardPage.packColor) : Theme.bgButton
                                     border.width: 1
-                                    border.color: Theme.borderDivider
+                                    border.color: packDashboardPage.packColor ? Theme.packDashboardTileBorder(packDashboardPage.packColor) : Theme.borderDivider
 
                                     ColumnLayout {
                                         anchors.fill: parent
@@ -1286,10 +1036,11 @@ ColumnLayout {
                                         spacing: 6
 
                                         Text {
+                                            objectName: "cardTitle"
                                             text: "This Year"
                                             font.pixelSize: 12
                                             font.bold: true
-                                            color: Theme.textSecondary
+                                            color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
                                         }
 
                                         RowLayout {
@@ -1312,6 +1063,7 @@ ColumnLayout {
                                         }
                                     }
                                 }
+                            }
                             }
 
 }

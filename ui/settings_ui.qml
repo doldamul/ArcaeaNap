@@ -1655,6 +1655,103 @@ Window {
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
 
+                    // Grid Score Display
+                    ColumnLayout {
+                        id: gridScoreDisplaySection
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        function getEffectiveGridScoreOption() {
+                            if (!settingsHandler) return "score"
+                            if (typeof settingsHandler.getGridScoreDisplayOption === "function") {
+                                var opt = String(settingsHandler.getGridScoreDisplayOption() || "score")
+                                if (opt === "standard") return "score"
+                                return opt
+                            }
+                            if (typeof settingsHandler.getGridScoreDisplayMode === "function") {
+                                var mode = settingsHandler.getGridScoreDisplayMode()
+                                if (mode === "percent") {
+                                    var pm = (typeof settingsHandler.getGridPmDetailEnabled === "function")
+                                        ? Boolean(settingsHandler.getGridPmDetailEnabled())
+                                        : true
+                                    return pm ? "percent_pm" : "percent"
+                                }
+                                return "score"
+                            }
+                            return "score"
+                        }
+
+                        function applyGridScoreOption(opt) {
+                            if (!settingsHandler) return
+                            if (typeof settingsHandler.setGridScoreDisplayOption === "function") {
+                                settingsHandler.setGridScoreDisplayOption(opt)
+                                return
+                            }
+                            if (typeof settingsHandler.setGridScoreDisplayMode === "function") {
+                                if (opt === "score") {
+                                    settingsHandler.setGridScoreDisplayMode('standard')
+                                } else if (opt === "percent") {
+                                    settingsHandler.setGridScoreDisplayMode('percent')
+                                    if (typeof settingsHandler.setGridPmDetailEnabled === "function") {
+                                        settingsHandler.setGridPmDetailEnabled(false)
+                                    }
+                                } else if (opt === "percent_pm") {
+                                    settingsHandler.setGridScoreDisplayMode('percent')
+                                    if (typeof settingsHandler.setGridPmDetailEnabled === "function") {
+                                        settingsHandler.setGridPmDetailEnabled(true)
+                                    }
+                                }
+                            }
+                        }
+
+                        function syncGridScoreRadios() {
+                            var opt = getEffectiveGridScoreOption()
+                            gridStandardScoreRadio.checked = (opt === "score" || opt === "standard")
+                            gridPercentScoreRadio.checked = (opt === "percent")
+                            gridPercentPmScoreRadio.checked = (opt === "percent_pm")
+                        }
+
+                        Text { text: "Grid Score Display"; font.bold: true; color: Theme.textPrimary }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            ThemedRadioButton {
+                                id: gridStandardScoreRadio
+                                text: "Standard Score (9,985,420)"
+                                checked: gridScoreDisplaySection.getEffectiveGridScoreOption() === "score"
+                                onToggled: if (checked) gridScoreDisplaySection.applyGridScoreOption("score")
+                            }
+                            ThemedRadioButton {
+                                id: gridPercentScoreRadio
+                                text: "Percentage (99.85)"
+                                checked: gridScoreDisplaySection.getEffectiveGridScoreOption() === "percent"
+                                onToggled: if (checked) gridScoreDisplaySection.applyGridScoreOption("percent")
+                            }
+                            ThemedRadioButton {
+                                id: gridPercentPmScoreRadio
+                                text: "Percentage + PM detail (MAX / -N)"
+                                checked: gridScoreDisplaySection.getEffectiveGridScoreOption() === "percent_pm"
+                                onToggled: if (checked) gridScoreDisplaySection.applyGridScoreOption("percent_pm")
+                            }
+                        }
+
+                        Connections {
+                            target: settingsHandler
+                            ignoreUnknownSignals: true
+                            function onGridScoreDisplayOptionChanged(opt) {
+                                gridScoreDisplaySection.syncGridScoreRadios()
+                            }
+                            function onGridScoreDisplayModeChanged(mode) {
+                                gridScoreDisplaySection.syncGridScoreRadios()
+                            }
+                            function onGridPmDetailEnabledChanged(enabled) {
+                                gridScoreDisplaySection.syncGridScoreRadios()
+                            }
+                        }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
+
                     // Pack Classification Mode
                     ColumnLayout {
                         Layout.fillWidth: true

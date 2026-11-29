@@ -11,10 +11,11 @@ import requests
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
-from utils.configuration import config, get_cache_dir
+from utils.configuration import get_cache_dir
 import gspread
 import re
-from repositories.song_repository import init_songs_db, get_connection, resolve_song_id
+from models.song_identity import title_key
+from models.song_sources import SheetChart, SheetSong
 from models.types import Difficulty, ClearType
 from services.connection_store import get_provider, set_provider, remove_provider
 from services.keyring_store import get_secret, set_secret, delete_secret
@@ -26,16 +27,6 @@ SCOPES = [
 ]
 
 SPREADSHEET_ID = "1myl8cFTgMX6tim7Eqci4LNl6fzisuxcFrWt9EX0_obs" # Arcaea Song Database from ConsultantSheet
-
-# Reverse alias map: Official Title (DB) -> Simplified Title (Sheet)
-# Built from TITLE_ALIAS_MAP in db_utils.py (which maps Sheet -> DB)
-REVERSE_ALIAS_MAP = {
-    '͟͝͞Ⅱ́̕': 'II',
-    'Anökumene': 'Anokumene',
-    'nέo κósmo': 'neo kosmo',
-    'Alice à la mode': 'Alice a la mode',
-    'April showers': 'April Showers',
-}
 
 # Regex patterns for Consultant Sheet version label matching (case-insensitive, smart quotes, possession drop)
 SHEET_VER_PATTERN = re.compile(
@@ -417,7 +408,7 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
     
     Returns: (updated_count, total_rows) tuple
     """
-    from repositories.song_repository import get_all_songs_with_charts, TITLE_ALIAS_MAP
+    from repositories.song_repository import get_all_songs_with_charts
     from services.score_query_service import get_best_scores_per_chart
     
     def log(msg):
@@ -499,8 +490,10 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
     songs_data = get_all_songs_with_charts()
     best_scores = get_best_scores_per_chart(get_cache_dir())
     
-    # Build title -> arcaea_id lookup (case-insensitive) using canonical_title only.
+    # Build title -> arcaea_id lookup: sheet_title exact match, canonical_title lower exact match, then title_key fallback.
+    sheet_title_to_arcaea_id = {}  # strip(sheet_title) -> arcaea_id
     title_to_arcaea_id = {}  # lower(canonical_title) -> arcaea_id
+    title_key_to_arcaea_id = {}  # title_key(canonical_title) -> arcaea_id
     for song_data in songs_data.values():
         arcaea_id = song_data.get('arcaea_id', '')
         if not arcaea_id:
@@ -512,7 +505,13 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
             log(msg)
             raise Exception(msg)
 
+        sheet_title_val = str(song_data.get('sheet_title') or '').strip()
+        if sheet_title_val:
+            sheet_title_to_arcaea_id[sheet_title_val] = arcaea_id
         title_to_arcaea_id[canonical_title.lower()] = arcaea_id
+        tkey = title_key(canonical_title)
+        if tkey:
+            title_key_to_arcaea_id.setdefault(tkey, arcaea_id)
     
     # Difficulty string -> int mapping
     diff_str_to_int = {
@@ -550,15 +549,12 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
         
         total_data_rows += 1
 
-        # Match title: try direct match first, then alias map
-        lookup_title = sheet_title.lower()
-        
-        # Apply TITLE_ALIAS_MAP (Sheet simplified -> DB official)
-        mapped_title = TITLE_ALIAS_MAP.get(sheet_title)
-        if mapped_title:
-            lookup_title = mapped_title.lower()
-        
-        arcaea_id = title_to_arcaea_id.get(lookup_title)
+        # Match title: sheet_title exact match, then canonical_title lowercase exact match, then title_key fallback
+        arcaea_id = sheet_title_to_arcaea_id.get(sheet_title)
+        if not arcaea_id:
+            arcaea_id = title_to_arcaea_id.get(sheet_title.lower())
+        if not arcaea_id:
+            arcaea_id = title_key_to_arcaea_id.get(title_key(sheet_title))
         if not arcaea_id:
             continue
         
@@ -678,9 +674,8 @@ def normalize_diff_name(diff_name, is_inscribed=False):
 
 
 def to_sheet_title(canonical_title):
-    """Convert an official (DB) title to the simplified Consultant Sheet title."""
-    title = str(canonical_title or '').strip()
-    return REVERSE_ALIAS_MAP.get(title, title)
+    """Return the Consultant Sheet title (canonical_title is already the sheet title)."""
+    return str(canonical_title or '').strip()
 
 
 def build_sheet_url(sheet_id, gid=None, cell_range=None):
@@ -736,10 +731,50 @@ def _open_public_spreadsheet(sheet_id):
     return gspread.api_key(key).open_by_key(sheet_id)
 
 
-def open_sheet():
-    sheet = _open_public_spreadsheet(SPREADSHEET_ID)
+def _parse_sheet_float(val):
+    if val is None or val == '':
+        return None
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    try:
+        clean = str(val).replace(',', '').replace('~', '').strip()
+        if not clean:
+            return None
+        return float(clean)
+    except Exception:
+        return None
 
-    init_songs_db()
+
+def _parse_sheet_int(val):
+    if val is None or val == '':
+        return None
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return int(val)
+    try:
+        clean = str(val).replace(',', '').replace('~', '').strip()
+        if not clean:
+            return None
+        return int(float(clean))
+    except Exception:
+        return None
+
+
+def _parse_sheet_bool(val):
+    if val is None or val == '':
+        return None
+    if isinstance(val, bool):
+        return int(val)
+    s = str(val).strip().lower()
+    if s == 'true':
+        return 1
+    if s == 'false':
+        return 0
+    return None
+
+
+def fetch_sheet_songs() -> list[SheetSong]:
+    """Fetch and merge chart rows from public ConsultantSheet tabs into SheetSong objects."""
+    sheet = _open_public_spreadsheet(SPREADSHEET_ID)
 
     target_headers = {
         'level': '레벨',
@@ -750,76 +785,107 @@ def open_sheet():
         'cut_200': '#200 컷',
         'ignore_chart': '⛔',
         'skill_issues': '⚠️',
-        'hard_bpm': '⏪'
+        'hard_bpm': '⏪',
     }
 
-    tabs = ['_bp_load', '_song_database', '_sbp_load'] # _bp_load first as canonical source
-    
-    merged_data = {} # (lower_title, difficulty) -> {data} (key is normalized)
-    canonical_names = {} # (lower_title, difficulty) -> (Real Title, Real Difficulty)
+    tabs = ['_bp_load', '_song_database', '_sbp_load']  # _bp_load first as canonical source
+
+    merged_data = {}  # (lower_title, difficulty_int) -> {data}
+    song_titles = {}  # lower_title -> first-encountered canonical title
 
     for tab_name in tabs:
         print(f"Processing sheet: {tab_name}")
-        try:
-            tab = sheet.worksheet(tab_name)
-            all_values = tab.get_values(value_render_option='UNFORMATTED_VALUE')
-            
-            if not all_values:
+        tab = sheet.worksheet(tab_name)
+        all_values = tab.get_values(value_render_option='UNFORMATTED_VALUE')
+
+        if not all_values:
+            continue
+
+        col_indices = {}
+        header = all_values[0]  # first row of the table
+
+        for col_idx, cell_val in enumerate(header):
+            cell_val = str(cell_val).strip()
+            for key, expected in target_headers.items():
+                if key not in col_indices and cell_val == expected:
+                    col_indices[key] = col_idx
+
+        print(f"Columns: {col_indices}")
+
+        for row in all_values[1:]:
+            if not row:
+                continue
+            raw_name = str(row[0]).strip()
+            try:
+                title, difficulty_str = title_for_wiki(raw_name)
+            except Exception:
                 continue
 
-            col_indices = {}
-            header = all_values[0] # first row of the table
-            
-            # 컬럼 매핑
-            for col_idx, cell_val in enumerate(header):
-                cell_val = cell_val.strip()
-                for key, possibilities in target_headers.items():
-                    if key not in col_indices and cell_val == possibilities:
-                        col_indices[key] = col_idx
-            
-            print(f"Columns: {col_indices}")
-            
-            # 데이터 추출
-            for row in all_values[1:]:
-                # 제목과 난이도 분리
-                raw_name = row[0].strip()
-                try:
-                    title, difficulty_str = title_for_wiki(raw_name)
-                except:
-                    # 포맷이 안 맞으면 스킵 (예: 헤더가 반복되거나 이상한 데이터)
-                    continue
+            try:
+                difficulty = Difficulty[difficulty_str].value
+            except KeyError:
+                print(f"Unknown difficulty: {difficulty_str} for song: {title}")
+                continue
 
-                # Key normalization for case-insensitive matching
-                norm_key = (title.lower(), difficulty_str)
-                
-                # If this is the first time seeing this song (likely from _bp_load due to order),
-                # set it as the canonical name.
-                if norm_key not in canonical_names:
-                    canonical_names[norm_key] = (title, difficulty_str)
-                    merged_data[norm_key] = {
-                        'title': title, # Use the first encountered case (from _bp_load)
-                        'difficulty': difficulty_str,
-                        'level': None,
-                        'bp': None,
-                        'perceived_bp': None,
-                        's_bp': None,
-                        'note_count': None,
-                        'cut_200': None,
-                        'ignore_chart': None,
-                        'skill_issues': None,
-                        'hard_bpm': None
-                    }
-                
-                song = merged_data[norm_key]
-                
-                for col_key, idx in col_indices.items():
-                    song[col_key] = row[idx]
+            lower_title = title.lower()
+            if lower_title not in song_titles:
+                song_titles[lower_title] = title
 
-        except Exception as e:
-            print(f"Error processing {tab_name}: {e}")
+            norm_key = (lower_title, difficulty)
+            if norm_key not in merged_data:
+                merged_data[norm_key] = {
+                    'title': song_titles[lower_title],
+                    'difficulty': difficulty,
+                    'is_inscribed': 0,
+                    'level': None,
+                    'bp': None,
+                    'perceived_bp': None,
+                    's_bp': None,
+                    'note_count': None,
+                    'cut_200': None,
+                    'ignore_chart': None,
+                    'skill_issues': None,
+                    'hard_bpm': None,
+                }
 
-    print(f"Total unique songs combined: {len(merged_data)}")
-    save_to_db(merged_data.values())
+            entry = merged_data[norm_key]
+            if difficulty_str == 'INS':
+                entry['is_inscribed'] = 1
+            for col_key, idx in col_indices.items():
+                if idx < len(row):
+                    cell_val = row[idx]
+                    if cell_val is not None and (not isinstance(cell_val, str) or cell_val.strip() != ''):
+                        entry[col_key] = cell_val
+
+    print(f"Total unique charts combined: {len(merged_data)}")
+
+    songs_by_lower: dict[str, SheetSong] = {}
+    for (lower_title, difficulty), entry in merged_data.items():
+        raw_level = entry['level']
+        level = str(raw_level).strip() if raw_level is not None and str(raw_level).strip() != '' else None
+
+        chart = SheetChart(
+            difficulty=difficulty,
+            level=level,
+            bp=_parse_sheet_float(entry['bp']),
+            perceived_bp=_parse_sheet_float(entry['perceived_bp']),
+            s_bp=_parse_sheet_float(entry['s_bp']),
+            note_count=_parse_sheet_int(entry['note_count']),
+            cut_200=_parse_sheet_int(entry['cut_200']),
+            ignore_chart=_parse_sheet_bool(entry['ignore_chart']),
+            skill_issues=_parse_sheet_bool(entry['skill_issues']),
+            hard_bpm=_parse_sheet_bool(entry['hard_bpm']),
+            is_inscribed=entry['is_inscribed'],
+        )
+
+        song = songs_by_lower.get(lower_title)
+        if song is None:
+            song = SheetSong(title=song_titles[lower_title], charts={})
+            songs_by_lower[lower_title] = song
+
+        song.charts[difficulty] = chart
+
+    return list(songs_by_lower.values())
 
 
 def _extract_version_value(row, col_idx, cell_value, pattern):
@@ -929,98 +995,6 @@ def get_sheet_version_info(sheet_id=None, cancellation_context=None):
         return {'sheet_ver': '?', 'arcaea_ver': '?'}
 
 
-
-def save_to_db(data):
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    try:
-        updated_count = 0
-        for entry in data:
-            def parse_float(val):
-                if not val: return None
-                if isinstance(val, (int, float)): return float(val)
-                try: 
-                    # 쉼표 제거 (ex: 1,000 -> 1000)
-                    clean = val.replace(',', '').replace('~', '').strip() 
-                    if not clean: return None
-                    return float(clean)
-                except: return None
-            
-            def parse_int(val):
-                if not val: return None
-                if isinstance(val, (int, float)): return int(val)
-                try: 
-                    clean = val.replace(',', '').replace('~', '').strip()
-                    if not clean: return None
-                    return int(float(clean)) # 1000.0 방지
-                except: return None
-                
-            def parse_bool(val: str) -> int:
-                if not val: return None
-                if isinstance(val, bool): return int(val)
-                try: return int(val.lower() == 'true')
-                except: return None
-
-            title = entry['title']
-            difficulty_str = entry['difficulty']
-            try:
-                difficulty = Difficulty[difficulty_str].value
-            except KeyError:
-                print(f"Unknown difficulty: {difficulty_str} for song: {title}")
-                continue
-            
-            # 1. Resolve Song ID
-            song_id = resolve_song_id(cursor, title)
-            
-            # 2. Insert/Update Chart
-            is_inscribed = 1 if difficulty_str == 'INS' else 0
-            cursor.execute('''
-                INSERT INTO charts
-                (song_id, difficulty, level, bp, perceived_bp, s_bp, note_count, cut_200, ignore_chart, skill_issues, hard_bpm, is_inscribed)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(song_id, difficulty) DO UPDATE SET
-                    level=excluded.level,
-                    bp=excluded.bp,
-                    perceived_bp=excluded.perceived_bp,
-                    s_bp=excluded.s_bp,
-                    note_count=excluded.note_count,
-                    cut_200=excluded.cut_200,
-                    ignore_chart=excluded.ignore_chart,
-                    skill_issues=excluded.skill_issues,
-                    hard_bpm=excluded.hard_bpm,
-                    is_inscribed=CASE WHEN excluded.is_inscribed = 1 THEN 1 ELSE charts.is_inscribed END
-            ''', (
-                song_id,
-                difficulty,
-                entry['level'],
-                parse_float(entry['bp']),
-                parse_float(entry['perceived_bp']),
-                parse_float(entry['s_bp']),
-                parse_int(entry['note_count']),
-                parse_int(entry['cut_200']),
-                parse_bool(entry['ignore_chart']),
-                parse_bool(entry['skill_issues']),
-                parse_bool(entry['hard_bpm']),
-                is_inscribed
-            ))
-            updated_count += 1
-            
-        conn.commit()
-        print(f"Saved/Updated {updated_count} charts to database.")
-        
-        # Try to fill arcaea_id from user_scores.db
-        from repositories.song_repository import (
-            fill_missing_arcaea_ids_from_scores,
-            fill_song_titles_from_scores,
-        )
-        fill_missing_arcaea_ids_from_scores()
-        fill_song_titles_from_scores()
-    
-    except Exception as e:
-        print(f"Error saving to DB: {e}")
-    finally:
-        conn.close()
 
 # Regex to capture "Title [Difficulty]" format.
 # e.g. "Remind the Souls (Short Version) [PRS]" -> "Remind the Souls (Short Version)", "PRS"
@@ -1323,4 +1297,4 @@ def run_cancellable_flow(flow, cancellation_context=None):
     return None
 
 if __name__ == "__main__":
-    open_sheet()
+    fetch_sheet_songs()

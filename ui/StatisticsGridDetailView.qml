@@ -1,0 +1,1360 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Controls.Basic as Basic
+import QtQuick.Effects
+
+Item {
+    id: gridDetailRoot
+
+    property var gridTiers: []
+    property var tierMetrics: ({ columns: 4, dPositions: [], totalContentHeight: 0 })
+    property real topCoverHeight: 74
+    property bool canZoomIn: false
+    property bool canZoomOut: false
+    signal zoomInRequested()
+    signal zoomOutRequested()
+    property real sharedScrollY: 0
+    signal scrollSynced(real newY)
+
+    property var favOverrides: ({})
+    property int favVersion: 0
+
+    // Selected-song highlight key (difficulty -1 = any card of the song)
+    property int highlightSongDbId: -1
+    property int highlightDifficulty: -1
+    signal cardHoverObserved(point scenePos)
+    // Height of the area where cards are actually visible (below the top cover); 0 while hidden so inactive slots do not churn layout height
+    readonly property real cardViewportHeight: visible ? detailGridFlickable.height : 0
+
+    readonly property int currentThumbnailVersion: (typeof statsHandler !== "undefined" && statsHandler && statsHandler.thumbnailVersion !== undefined && statsHandler.thumbnailVersion !== null)
+        ? Number(statsHandler.thumbnailVersion)
+        : ((typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.thumbnailVersion !== undefined && statisticsHandler.thumbnailVersion !== null)
+            ? Number(statisticsHandler.thumbnailVersion)
+            : 0)
+
+    readonly property bool hasValidMetrics: Boolean(
+        gridTiers && gridTiers.length > 0
+        && tierMetrics && tierMetrics.dPositions
+        && tierMetrics.dPositions.length === gridTiers.length + 1
+    )
+
+    property bool _poolActive: false
+
+    readonly property var rowTable: {
+        if (!hasValidMetrics) {
+            return { count: 0, tierIndices: [], rowIndices: [], rowYs: [] }
+        }
+        var tiers = gridTiers
+        var dArr = tierMetrics.dPositions
+        var cols = mColumns
+        var topPad = mTopPad
+        var pitch = mCardH + mRowSpacing
+        var tierIndices = []
+        var rowIndices = []
+        var rowYs = []
+        for (var t = 0; t < tiers.length; ++t) {
+            var td = tiers[t]
+            var charts = (td && td.charts) ? td.charts : null
+            var chartCnt = charts ? charts.length : 0
+            if (chartCnt <= 0) continue
+            var rows = Math.ceil(chartCnt / cols)
+            var dStart = Number(dArr[t])
+            for (var r = 0; r < rows; ++r) {
+                tierIndices.push(t)
+                rowIndices.push(r)
+                rowYs.push(Math.round(dStart + topPad + r * pitch))
+            }
+        }
+        return {
+            count: rowYs.length,
+            tierIndices: tierIndices,
+            rowIndices: rowIndices,
+            rowYs: rowYs
+        }
+    }
+
+    readonly property int totalRows: rowTable.count
+    readonly property real mViewportBuffer: 400
+
+    // Updated imperatively so a large jump can raise _deferThumbnails before pool slots rebind.
+    property int firstRow: 0
+    property bool _deferThumbnails: false
+
+    function _computeFirstRow() {
+        var rt = rowTable
+        var ys = rt ? rt.rowYs : null
+        var n = ys ? ys.length : 0
+        if (n <= 0) return 0
+        var threshold = detailGridFlickable.contentY - mViewportBuffer - mCardH
+        var lo = 0
+        var hi = n
+        while (lo < hi) {
+            var mid = (lo + hi) >> 1
+            if (ys[mid] < threshold) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return lo
+    }
+
+    function _updateFirstRow() {
+        var next = _computeFirstRow()
+        if (next === firstRow) return
+        if (Math.abs(next - firstRow) >= 3) {
+            _deferThumbnails = true
+            thumbnailSettleTimer.restart()
+        }
+        firstRow = next
+    }
+
+    function syncViewport() {
+        detailGridFlickable.syncToSharedScroll()
+        _updateFirstRow()
+    }
+
+    function snapWheelTarget(cur, target, points) {
+        return detailGridFlickable.snapWheelTarget(cur, target, points)
+    }
+
+    function handleWheel(rawDelta, isPixel) {
+        detailGridFlickable.handleWheel(rawDelta, isPixel)
+    }
+
+    onRowTableChanged: if (visible) syncViewport()
+    onTotalRowsChanged: if (visible) _updateFirstRow()
+    onHasValidMetricsChanged: {
+        if (hasValidMetrics) {
+            if (!_poolActive) {
+                _poolActive = true
+            }
+            if (visible) {
+                syncViewport()
+            }
+        }
+    }
+    onVisibleChanged: {
+        if (visible) {
+            syncViewport()
+        }
+    }
+
+    Connections {
+        target: detailGridFlickable
+        function onContentYChanged() {
+            gridDetailRoot._updateFirstRow()
+        }
+    }
+
+    Timer {
+        id: thumbnailSettleTimer
+        interval: 70
+        onTriggered: gridDetailRoot._deferThumbnails = false
+    }
+
+    // Card slots per pooled row only ever grow (high-water mark of the column count), so a column-count
+    // change during window resize rebinds existing cards instead of destroying and re-creating every card.
+    property int _poolCols: 0
+    onMColumnsChanged: if (mColumns > _poolCols) _poolCols = mColumns
+    Component.onCompleted: if (mColumns > _poolCols) _poolCols = mColumns
+
+    readonly property int poolRows: {
+        if (!_poolActive && !hasValidMetrics) return 0
+        var pitch = Math.max(1, mCardH + mRowSpacing)
+        var h = Math.max(0, detailGridFlickable.height)
+        return Math.ceil((h + 2 * mViewportBuffer) / pitch) + 1
+    }
+
+    property string _fallbackScoreDisplayOption: "score"
+    property string _fallbackBarMode: "clear"
+    property string _fallbackInnerSortMode: "bp"
+    property bool _fallbackInnerSortAscending: false
+
+    readonly property string currentScoreDisplayOption: (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridScoreDisplayOption !== undefined && statisticsHandler.gridScoreDisplayOption !== null && String(statisticsHandler.gridScoreDisplayOption) !== "")
+        ? String(statisticsHandler.gridScoreDisplayOption)
+        : _fallbackScoreDisplayOption
+
+    readonly property string currentBarMode: (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridBarMode !== undefined && statisticsHandler.gridBarMode !== null && String(statisticsHandler.gridBarMode) !== "")
+        ? String(statisticsHandler.gridBarMode)
+        : _fallbackBarMode
+
+    readonly property string currentInnerSortMode: (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridInnerSortMode !== undefined && statisticsHandler.gridInnerSortMode !== null && String(statisticsHandler.gridInnerSortMode) !== "")
+        ? String(statisticsHandler.gridInnerSortMode)
+        : _fallbackInnerSortMode
+
+    readonly property bool currentInnerSortAscending: (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridInnerSortAscending !== undefined && statisticsHandler.gridInnerSortAscending !== null)
+        ? Boolean(statisticsHandler.gridInnerSortAscending)
+        : _fallbackInnerSortAscending
+
+    readonly property var _defaultInnerSortOptions: [
+        { text: "BP", value: "bp" },
+        { text: "Level", value: "level" },
+        { text: "S-BP", value: "s_bp" },
+        { text: "P-BP", value: "perceived_bp" },
+        { text: "Version", value: "version" },
+        { text: "Score", value: "score" },
+        { text: "Potential", value: "potential" },
+        { text: "Recent", value: "recent_played" },
+        { text: "Title", value: "title" }
+    ]
+
+    readonly property var currentInnerSortOptions: {
+        if (typeof statisticsHandler !== "undefined" && statisticsHandler
+                && statisticsHandler.gridInnerSortOptions !== undefined
+                && statisticsHandler.gridInnerSortOptions !== null
+                && statisticsHandler.gridInnerSortOptions.length > 0) {
+            return statisticsHandler.gridInnerSortOptions
+        }
+        return _defaultInnerSortOptions
+    }
+
+    readonly property var currentInnerSortLabels: {
+        var opts = currentInnerSortOptions || []
+        var out = []
+        for (var i = 0; i < opts.length; ++i) {
+            out.push(String(opts[i].text))
+        }
+        return out
+    }
+
+    readonly property var currentInnerSortValues: {
+        var opts = currentInnerSortOptions || []
+        var out = []
+        for (var i = 0; i < opts.length; ++i) {
+            out.push(String(opts[i].value))
+        }
+        return out
+    }
+
+    readonly property var legendItems: (currentBarMode === "grade")
+        ? [
+            { label: "PM", bg: Theme.getGridGradeBarBg("pm") },
+            { label: "EX+", bg: Theme.getGridGradeBarBg("exp") },
+            { label: "EX", bg: Theme.getGridGradeBarBg("ex") },
+            { label: "AA/A", bg: Theme.getGridGradeBarBg("aa") },
+            { label: "B and below", bg: Theme.getGridGradeBarBg("b") }
+        ]
+        : [
+            { label: "Pure Memory", bg: Theme.gridScoreBarBgPm },
+            { label: "Full Recall", bg: Theme.gridScoreBarBgFr },
+            { label: "Clear", bg: Theme.gridScoreBarBgClear },
+            { label: "Not cleared", bg: Theme.gridScoreBarBgMuted }
+        ]
+
+    readonly property int mColumns: Math.max(1, tierMetrics && tierMetrics.columns ? tierMetrics.columns : 4)
+    readonly property real mScale: (tierMetrics && tierMetrics.scale !== undefined) ? tierMetrics.scale : 1
+    readonly property real mCardW: (tierMetrics && tierMetrics.cardW !== undefined) ? tierMetrics.cardW : 112
+    readonly property real mCardH: (tierMetrics && tierMetrics.cardH !== undefined) ? tierMetrics.cardH : 176
+    // Fixed gap (left-aligned rows): resizing only changes the column count; leftover width stays on the right.
+    readonly property real mColSpacing: (tierMetrics && tierMetrics.colSpacing !== undefined) ? tierMetrics.colSpacing : 12
+    readonly property real mRowSpacing: (tierMetrics && tierMetrics.rowSpacing !== undefined) ? tierMetrics.rowSpacing : 14
+    readonly property real mTopPad: (tierMetrics && tierMetrics.topPad !== undefined) ? tierMetrics.topPad : 14
+    readonly property real mLeftPad: (tierMetrics && tierMetrics.leftPad !== undefined) ? tierMetrics.leftPad : 16
+    readonly property real mTailGap: (tierMetrics && tierMetrics.tailGap !== undefined) ? tierMetrics.tailGap : 18
+    readonly property real mHeaderH: (tierMetrics && tierMetrics.headerH !== undefined) ? tierMetrics.headerH : 36
+    readonly property real mMinSection: (tierMetrics && tierMetrics.minSection !== undefined) ? tierMetrics.minSection : 230
+    readonly property real mMinSectionSpan: 206
+    readonly property real mStickyFadeStartOffset: 98
+    readonly property real mStickyFadeEndOffset: 54
+    readonly property real mStickyFadeSpan: 44
+
+    Connections {
+        target: (typeof statisticsHandler !== "undefined" && statisticsHandler) ? statisticsHandler : null
+        ignoreUnknownSignals: true
+        function onGridFavoriteUpdated(aid, diff, isFav) {
+            var ov = gridDetailRoot.favOverrides || ({})
+            ov[String(aid) + ":" + Number(diff)] = Boolean(isFav)
+            gridDetailRoot.favOverrides = ov
+            gridDetailRoot.favVersion += 1
+        }
+        function onGridSongFavoriteUpdated(songDbId, isFav) {
+            var ov = gridDetailRoot.favOverrides || ({})
+            ov["song:" + Number(songDbId)] = Boolean(isFav)
+            gridDetailRoot.favOverrides = ov
+            gridDetailRoot.favVersion += 1
+        }
+        function onGridTiersChanged() {
+            gridDetailRoot.favOverrides = ({})
+            gridDetailRoot.favVersion += 1
+        }
+    }
+
+    component GridHeaderCombo: Basic.ComboBox {
+        id: comboRoot
+        property var optionLabels: []
+        property var optionValues: []
+        property string selectedValue: ""
+        property bool showDirectionToggle: false
+        property bool sortAscending: false
+        signal optionSelected(string value)
+        signal directionToggled()
+
+        model: optionLabels
+        height: 30
+        implicitHeight: 30
+
+        TextMetrics {
+            id: selectedTextMetrics
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            text: comboRoot.displayText || (comboRoot.optionLabels && comboRoot.optionLabels.length > 0 ? String(comboRoot.optionLabels[0]) : "")
+        }
+
+        property real maxOptionTextWidth: 0
+
+        TextMetrics {
+            id: longestTextMetrics
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+        }
+
+        function updateMaxOptionTextWidth() {
+            var labels = comboRoot.optionLabels || []
+            var maxW = 0
+            for (var i = 0; i < labels.length; ++i) {
+                longestTextMetrics.text = String(labels[i] || "")
+                var w = Math.ceil(Math.max(longestTextMetrics.advanceWidth, longestTextMetrics.boundingRect.width))
+                if (w > maxW) {
+                    maxW = w
+                }
+            }
+            comboRoot.maxOptionTextWidth = maxW
+        }
+
+        onOptionLabelsChanged: updateMaxOptionTextWidth()
+        onModelChanged: updateMaxOptionTextWidth()
+        Component.onCompleted: updateMaxOptionTextWidth()
+
+        // 항목 좌우 패딩(20) + 텍스트-✓ 간격(8) + ✓ 폭(12) + 팝업 패딩(8) + 여유(4) = 52
+        readonly property real popupMinWidth: comboRoot.maxOptionTextWidth + 52
+
+        implicitWidth: comboRoot.showDirectionToggle
+            ? Math.max(76, Math.ceil(selectedTextMetrics.advanceWidth) + 42)
+            : Math.max(58, Math.ceil(selectedTextMetrics.advanceWidth) + 32)
+        width: implicitWidth
+
+        Binding {
+            target: comboRoot
+            property: "currentIndex"
+            value: {
+                var vals = comboRoot.optionValues || []
+                var idx = vals.indexOf(comboRoot.selectedValue)
+                return idx >= 0 ? idx : 0
+            }
+        }
+
+        onActivated: function(index) {
+            var vals = comboRoot.optionValues || []
+            if (index >= 0 && index < vals.length) {
+                comboRoot.optionSelected(String(vals[index]))
+            }
+        }
+
+        background: Rectangle {
+            color: comboRoot.hovered ? Theme.dropdownFieldBgHover : Theme.dropdownFieldBg
+            border.width: 1
+            border.color: comboRoot.popup.visible ? Theme.dropdownFieldBorderOpen : Theme.dropdownFieldBorder
+            radius: 8
+        }
+
+        contentItem: Text {
+            text: comboRoot.displayText
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            color: Theme.dropdownText
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideNone
+            leftPadding: 10
+            rightPadding: comboRoot.showDirectionToggle ? 32 : 22
+        }
+
+        indicator: Item {
+            x: comboRoot.showDirectionToggle ? (comboRoot.width - width - 4) : (comboRoot.width - width - 8)
+            y: (comboRoot.height - height) / 2
+            width: comboRoot.showDirectionToggle ? 24 : chevronText.implicitWidth
+            height: comboRoot.showDirectionToggle ? 24 : chevronText.implicitHeight
+
+            Text {
+                id: chevronText
+                visible: !comboRoot.showDirectionToggle
+                anchors.centerIn: parent
+                text: "▾"
+                font.pixelSize: 10
+                color: Theme.dropdownChevron
+                verticalAlignment: Text.AlignVCenter
+                rotation: comboRoot.popup.visible ? 180 : 0
+                Behavior on rotation {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                }
+            }
+
+            Rectangle {
+                id: innerSortDirButton
+                objectName: "gridInnerSortDirButton"
+                visible: comboRoot.showDirectionToggle
+                anchors.fill: parent
+                radius: 6
+                color: innerSortDirMouse.containsMouse ? Theme.bgSelected : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+                    text: comboRoot.sortAscending ? "↑" : "↓"
+                    color: Theme.accent
+                    font.pixelSize: 14
+                    font.bold: true
+                }
+
+                MouseArea {
+                    id: innerSortDirMouse
+                    anchors.fill: parent
+                    enabled: comboRoot.showDirectionToggle
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (comboRoot.popup.visible) {
+                            comboRoot.popup.close()
+                        }
+                        comboRoot.directionToggled()
+                    }
+                }
+            }
+        }
+
+        delegate: ItemDelegate {
+            id: comboDelegateItem
+            width: ListView.view ? ListView.view.width : (Math.max(comboRoot.width, comboRoot.popupMinWidth) - 8)
+            height: 30
+            leftPadding: 10
+            rightPadding: 10
+            topPadding: 0
+            bottomPadding: 0
+            highlighted: comboRoot.highlightedIndex === index
+
+            readonly property bool isSelected: index === comboRoot.currentIndex
+
+            contentItem: RowLayout {
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    text: modelData
+                    color: comboDelegateItem.isSelected ? Theme.dropdownItemSelectedText : Theme.dropdownText
+                    font.pixelSize: 12
+                    font.weight: comboDelegateItem.isSelected ? Font.DemiBold : Font.Normal
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                Text {
+                    visible: comboDelegateItem.isSelected
+                    text: "✓"
+                    color: Theme.dropdownItemSelectedText
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+
+            background: Rectangle {
+                radius: 6
+                color: comboDelegateItem.isSelected
+                    ? Theme.dropdownItemSelectedBg
+                    : ((comboDelegateItem.hovered || comboDelegateItem.highlighted) ? Theme.dropdownItemHoverBg : "transparent")
+            }
+        }
+
+        popup: Popup {
+            y: comboRoot.height + 4
+            width: Math.max(comboRoot.width, comboRoot.popupMinWidth)
+            implicitHeight: contentItem.implicitHeight + 8
+            padding: 4
+
+            function updatePopupX() {
+                var pw = Math.max(comboRoot.width, comboRoot.popupMinWidth)
+                var shiftLeft = false
+                var overlay = comboRoot.Overlay.overlay
+                if (overlay) {
+                    var posInOverlay = comboRoot.mapToItem(overlay, 0, 0)
+                    if (posInOverlay.x + pw > overlay.width) {
+                        shiftLeft = true
+                    }
+                }
+                if (!shiftLeft && typeof gridDetailRoot !== "undefined" && gridDetailRoot) {
+                    var posInPanel = comboRoot.mapToItem(gridDetailRoot, 0, 0)
+                    if (posInPanel.x + pw > gridDetailRoot.width) {
+                        shiftLeft = true
+                    }
+                }
+                x = shiftLeft ? (comboRoot.width - pw) : 0
+            }
+
+            onAboutToShow: updatePopupX()
+
+            enter: Transition {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutQuad }
+                NumberAnimation { property: "y"; from: comboRoot.height; to: comboRoot.height + 4; duration: 120; easing.type: Easing.OutQuad }
+            }
+            exit: Transition {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 80 }
+            }
+
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: comboRoot.popup.visible ? comboRoot.delegateModel : null
+                currentIndex: comboRoot.highlightedIndex
+                interactive: false
+            }
+
+            background: Item {
+                Rectangle {
+                    id: comboPopupBgRect
+                    anchors.fill: parent
+                    color: Theme.dropdownPopupBg
+                    border.color: Theme.dropdownPopupBorder
+                    border.width: 1
+                    radius: 10
+                    visible: false
+                }
+
+                MultiEffect {
+                    source: comboPopupBgRect
+                    anchors.fill: comboPopupBgRect
+                    shadowEnabled: true
+                    shadowHorizontalOffset: 0
+                    shadowVerticalOffset: 4
+                    blurMax: 32
+                    shadowBlur: 0.375
+                    shadowColor: Theme.dropdownShadow
+                }
+            }
+        }
+    }
+
+    component GridTierHeaderRow: RowLayout {
+        id: tierHeaderRow
+        property var tierData: ({})
+        // true for the sticky (current) header: it sits on the selected-dashboard band, so the label
+        // takes the accent (or Pack-Grid packColor) and the chips switch to bgCard like the active dashboard's chips
+        property bool current: false
+        readonly property string packColor: (current && tierData && tierData.itemKind === "pack" && tierData.pack && tierData.pack.packColor)
+            ? String(tierData.pack.packColor)
+            : ""
+
+        anchors.fill: parent
+        anchors.leftMargin: gridDetailRoot.mLeftPad
+        anchors.rightMargin: gridDetailRoot.mLeftPad
+        spacing: 8
+
+        Text {
+            objectName: "detailTierGroupLabel"
+            text: tierHeaderRow.tierData && (tierHeaderRow.tierData.tierLabel || tierHeaderRow.tierData.title)
+                ? String(tierHeaderRow.tierData.tierLabel || tierHeaderRow.tierData.title)
+                : ""
+            font.pixelSize: 16
+            font.bold: true
+            color: tierHeaderRow.current
+                ? (tierHeaderRow.packColor ? Theme.packHeaderInk(tierHeaderRow.packColor) : Theme.accent)
+                : Theme.textPrimary
+            elide: Text.ElideRight
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: Math.ceil(implicitWidth)
+            Layout.maximumWidth: Math.ceil(implicitWidth)
+            Layout.alignment: Qt.AlignBaseline
+        }
+
+        Rectangle {
+            id: tierChartCountChip
+            objectName: "detailChartCountChip"
+            radius: 10
+            color: tierHeaderRow.packColor
+                ? Theme.packSelectedVersionBg(tierHeaderRow.packColor)
+                : (tierHeaderRow.current ? Theme.bgCard : Theme.bgButton)
+            implicitWidth: tierChartCountText.implicitWidth + 16
+            implicitHeight: tierChartCountText.implicitHeight + 4
+            Layout.leftMargin: 2
+            Layout.alignment: Qt.AlignVCenter
+
+            Text {
+                id: tierChartCountText
+                objectName: "detailTierCountText"
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -0.5
+                text: {
+                    var td = tierHeaderRow.tierData
+                    var kind = (td && td.itemKind) ? String(td.itemKind) : "chart"
+                    if (kind === "song" || kind === "pack") {
+                        var sCnt = td && td.songCount !== undefined ? Number(td.songCount) : 0
+                        return sCnt + (sCnt === 1 ? " song" : " songs")
+                    }
+                    var cnt = td && td.chartCount !== undefined ? td.chartCount : 0
+                    return cnt + (cnt === 1 ? " chart" : " charts")
+                }
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                color: tierHeaderRow.packColor
+                    ? Theme.packHeaderInk(tierHeaderRow.packColor)
+                    : Theme.textSecondary
+            }
+        }
+
+        Rectangle {
+            id: detailB50CutPill
+            objectName: "detailB50CutPill"
+            readonly property string cutStr: (tierHeaderRow.tierData && tierHeaderRow.tierData.b50CutText)
+                ? String(tierHeaderRow.tierData.b50CutText)
+                : ""
+            visible: cutStr !== ""
+            radius: 10
+            color: tierHeaderRow.current ? Theme.bgCard : Theme.bgButton
+            implicitWidth: detailB50CutLabel.implicitWidth + 16
+            implicitHeight: tierChartCountChip.implicitHeight
+            Layout.fillWidth: false
+            Layout.minimumWidth: visible ? implicitWidth : 0
+            Layout.alignment: Qt.AlignVCenter
+
+            Text {
+                id: detailB50CutLabel
+                objectName: "detailB50CutText"
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -0.5
+                text: detailB50CutPill.cutStr
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                color: Theme.textSecondary
+            }
+        }
+
+        Item { Layout.fillWidth: true }
+    }
+
+    Text {
+        id: emptyGridText
+        objectName: "emptyGridText"
+        text: {
+            var mode = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.displayMode)
+                ? String(statisticsHandler.displayMode)
+                : ""
+            if (mode === "pack") return "No packs found"
+            if (mode === "song") return "No songs found"
+            return "No charts found"
+        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: detailStickyCover.height + (parent.height - detailStickyCover.height - implicitHeight) / 2
+        color: Theme.textLight
+        font.pixelSize: 14
+        z: 30
+        visible: Boolean(typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridChartCount === 0)
+    }
+
+    // Compute 3-phase interpolation state for detailStickyCover
+    readonly property var stickyState: {
+        var tiers = gridDetailRoot.gridTiers || []
+        var dArr = (gridDetailRoot.tierMetrics && gridDetailRoot.tierMetrics.dPositions)
+            ? gridDetailRoot.tierMetrics.dPositions
+            : []
+        var s = detailGridFlickable.contentY
+        if (!gridDetailRoot.hasValidMetrics || tiers.length === 0 || dArr.length < 2) {
+            return { visible: false, opacity: 0.0, translateY: 0.0, tierIndex: -1, tierData: ({}) }
+        }
+
+        var k = 0
+        for (var i = 0; i < tiers.length; ++i) {
+            if (s < dArr[i + 1]) {
+                k = i
+                break
+            }
+            if (i === tiers.length - 1) {
+                k = i
+            }
+        }
+
+        var dNext = dArr[k + 1]
+        var hasNextTier = (k + 1 < tiers.length)
+        var currentTier = tiers[k] || ({})
+
+        if (!hasNextTier || s < dNext - 98) {
+            // Pinned state
+            return {
+                visible: true,
+                opacity: 1.0,
+                translateY: 0.0,
+                tierIndex: k,
+                tierData: currentTier
+            }
+        } else if (s < dNext - 54) {
+            // Phase 1: Outgoing Fade-Out over Last Row Song Title (44px)
+            var tOut = Math.max(0.0, Math.min(1.0, (s - (dNext - 98)) / 44.0))
+            return {
+                visible: true,
+                opacity: 1.0 - tOut,
+                translateY: -22.0 * tOut,
+                tierIndex: k,
+                tierData: currentTier
+            }
+        } else if (s < dNext - 36) {
+            // Phase 2: Blank Interval (공백 구간, 18px)
+            return {
+                visible: false,
+                opacity: 0.0,
+                translateY: 0.0,
+                tierIndex: k,
+                tierData: currentTier
+            }
+        } else {
+            // Phase 3: Incoming Next Header Entry (36px)
+            var tIn = Math.max(0.0, Math.min(1.0, (s - (dNext - 36)) / 36.0))
+            var nextIdx = (k + 1 < tiers.length) ? (k + 1) : k
+            var nextTier = tiers[nextIdx] || currentTier
+            return {
+                visible: true,
+                opacity: tIn,
+                translateY: 36.0 * (1.0 - tIn),
+                tierIndex: nextIdx,
+                tierData: nextTier
+            }
+        }
+    }
+
+    // 1. Top Sticky Cover Area (matches Left Panel header height for 1:1 viewport symmetry)
+    Rectangle {
+        id: detailStickyCover
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: Math.max(gridDetailRoot.mHeaderH, gridDetailRoot.topCoverHeight)
+        topLeftRadius: 20
+        topRightRadius: 20
+        color: Theme.bgCard
+        clip: true
+        z: 20
+
+        // Left Header: Overline (item count, or songs/charts sum in pack mode) + H1 group count with sort mode
+        Column {
+            id: coverHeaderCol
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.leftMargin: 24
+            anchors.topMargin: 22
+            spacing: 6
+
+            function _formatHeaderCount(val) {
+                var n = Math.max(0, Math.round(Number(val || 0)))
+                return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+            }
+
+            readonly property var _packHeaderTotals: {
+                var tiers = gridDetailRoot.gridTiers
+                if (!tiers || tiers.length === 0) return ({ songs: 0, charts: 0 })
+                var firstKind = (tiers[0] && tiers[0].itemKind) ? String(tiers[0].itemKind) : ""
+                if (firstKind === "chart" || firstKind === "song") return ({ songs: 0, charts: 0 })
+                var songs = 0
+                var charts = 0
+                for (var i = 0; i < tiers.length; ++i) {
+                    var t = tiers[i]
+                    if (!t) continue
+                    var rawSongs = (t.pack && t.pack.songCount !== undefined)
+                        ? t.pack.songCount
+                        : (t.songCount !== undefined ? t.songCount : 0)
+                    var rawCharts = (t.chartCount !== undefined) ? t.chartCount : 0
+                    songs += Math.max(0, Math.round(Number(rawSongs || 0)))
+                    charts += Math.max(0, Math.round(Number(rawCharts || 0)))
+                }
+                return ({ songs: songs, charts: charts })
+            }
+
+            Text {
+                id: coverOverlineText
+                objectName: "coverOverlineText"
+                text: {
+                    var mode = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.displayMode)
+                        ? String(statisticsHandler.displayMode)
+                        : ((gridDetailRoot.gridTiers && gridDetailRoot.gridTiers.length > 0 && gridDetailRoot.gridTiers[0].itemKind)
+                            ? String(gridDetailRoot.gridTiers[0].itemKind)
+                            : "chart")
+                    if (mode === "pack") {
+                        var totals = coverHeaderCol._packHeaderTotals
+                        var sCnt = totals ? Number(totals.songs || 0) : 0
+                        var cCnt = totals ? Number(totals.charts || 0) : 0
+                        var songPart = coverHeaderCol._formatHeaderCount(sCnt) + (sCnt === 1 ? " SONG" : " SONGS")
+                        var chartPart = coverHeaderCol._formatHeaderCount(cCnt) + (cCnt === 1 ? " CHART" : " CHARTS")
+                        return songPart + " · " + chartPart
+                    }
+                    var cnt = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridItemCount !== undefined)
+                        ? Number(statisticsHandler.gridItemCount)
+                        : 0
+                    if (mode === "song") return cnt + (cnt === 1 ? " SONG" : " SONGS")
+                    return cnt + (cnt === 1 ? " CHART" : " CHARTS")
+                }
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.6
+                color: Theme.textSecondary
+            }
+
+            Text {
+                id: coverGroupCountText
+                objectName: "coverGroupCountText"
+                text: {
+                    var groups = gridDetailRoot.gridTiers ? gridDetailRoot.gridTiers.length : 0
+                    var dispMode = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.displayMode)
+                        ? String(statisticsHandler.displayMode)
+                        : ((gridDetailRoot.gridTiers && gridDetailRoot.gridTiers.length > 0 && gridDetailRoot.gridTiers[0].itemKind)
+                            ? String(gridDetailRoot.gridTiers[0].itemKind)
+                            : "chart")
+                    if (dispMode === "pack") {
+                        return groups + (groups === 1 ? " pack" : " packs")
+                    }
+                    var groupWord = (groups === 1) ? "group" : "groups"
+                    var mode = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.sortMode)
+                        ? String(statisticsHandler.sortMode)
+                        : ""
+                    var sortLabel = ""
+                    switch (mode) {
+                        case "level": sortLabel = "Level"; break
+                        case "bp": sortLabel = "BP"; break
+                        case "s_bp": sortLabel = "S-BP"; break
+                        case "perceived_bp": sortLabel = "P-BP"; break
+                        case "version": sortLabel = "Version"; break
+                        case "score": sortLabel = "Score"; break
+                        case "potential": sortLabel = "Potential"; break
+                        case "recent_played": sortLabel = "Recent"; break
+                        case "title": sortLabel = "Title"; break
+                        default: sortLabel = ""; break
+                    }
+                    return sortLabel ? (groups + " " + sortLabel + " " + groupWord) : (groups + " " + groupWord)
+                }
+                font.pixelSize: 22
+                font.bold: true
+                color: (typeof Theme.textTitle !== "undefined" ? Theme.textTitle : Theme.textPrimary)
+            }
+        }
+
+        // Right Top corner, after the legend: Grid Size (− / +) steps the card size
+        Row {
+            id: zoomControlRow
+            objectName: "gridZoomControl"
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            anchors.verticalCenter: legendRow.verticalCenter
+            spacing: gridDetailRoot.width < 880 ? 8 : 12
+
+            Rectangle {
+                width: 1
+                height: 14
+                color: Theme.borderDivider
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+                text: "Grid Size"
+                font.pixelSize: 11
+                color: Theme.textSecondary
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Row {
+                spacing: 2
+                anchors.verticalCenter: parent.verticalCenter
+
+                Repeater {
+                    model: [ { zoomIn: false }, { zoomIn: true } ]
+                    Rectangle {
+                        id: zoomBtn
+                        required property var modelData
+                        objectName: modelData.zoomIn ? "gridZoomInButton" : "gridZoomOutButton"
+                        readonly property bool btnEnabled: modelData.zoomIn ? gridDetailRoot.canZoomIn : gridDetailRoot.canZoomOut
+                        width: 18
+                        height: 18
+                        radius: 5
+                        color: (zoomBtnMouse.containsMouse && btnEnabled) ? Theme.dropdownFieldBgHover : Theme.dropdownFieldBg
+                        border.width: 1
+                        border.color: Theme.dropdownFieldBorder
+                        opacity: btnEnabled ? 1.0 : 0.4
+
+                        // Glyph drawn with bars instead of text so it sits exactly on the button's center.
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 8
+                            height: 2
+                            radius: 1
+                            color: Theme.dropdownText
+                        }
+                        Rectangle {
+                            visible: zoomBtn.modelData.zoomIn
+                            anchors.centerIn: parent
+                            width: 2
+                            height: 8
+                            radius: 1
+                            color: Theme.dropdownText
+                        }
+
+                        MouseArea {
+                            id: zoomBtnMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: zoomBtn.btnEnabled
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: zoomBtn.modelData.zoomIn ? gridDetailRoot.zoomInRequested() : gridDetailRoot.zoomOutRequested()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right Top Row: Dynamic Legend (Clear or Grade mode)
+        Row {
+            id: legendRow
+            anchors.right: zoomControlRow.left
+            anchors.top: parent.top
+            anchors.rightMargin: zoomControlRow.spacing
+            anchors.topMargin: 22
+            spacing: gridDetailRoot.width < 880 ? 10 : 14
+
+            Repeater {
+                model: gridDetailRoot.legendItems
+
+                Row {
+                    spacing: 6
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Rectangle {
+                        width: 18
+                        height: 10
+                        radius: 3
+                        color: modelData.bg
+                        border.width: modelData.borderColor ? 1 : 0
+                        border.color: modelData.borderColor || "transparent"
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Text {
+                        text: modelData.label
+                        font.pixelSize: 11
+                        color: Theme.textSecondary
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+            }
+        }
+
+        // Right Bottom Row: Options (Show · Bar · In group + sort direction button)
+        Row {
+            id: optionsRow
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            anchors.top: legendRow.bottom
+            anchors.topMargin: 12
+            height: 30
+            spacing: 8
+
+            Text {
+                text: "Show"
+                font.pixelSize: 11
+                color: Theme.textSecondary
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            GridHeaderCombo {
+                id: showOptionCombo
+                objectName: "gridShowOptionCombo"
+                anchors.verticalCenter: parent.verticalCenter
+                optionLabels: ["Score", "Percent", "Percent + PM detail"]
+                optionValues: ["score", "percent", "percent_pm"]
+                selectedValue: gridDetailRoot.currentScoreDisplayOption
+                onOptionSelected: function(val) {
+                    gridDetailRoot._fallbackScoreDisplayOption = val
+                    if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridScoreDisplayOption === "function") {
+                        statisticsHandler.setGridScoreDisplayOption(val)
+                    }
+                }
+            }
+
+            Item {
+                width: 9
+                height: 30
+                anchors.verticalCenter: parent.verticalCenter
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 1
+                    height: 18
+                    color: Theme.borderDivider
+                }
+            }
+
+            Text {
+                text: "Bar"
+                font.pixelSize: 11
+                color: Theme.textSecondary
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            GridHeaderCombo {
+                id: barModeCombo
+                objectName: "gridBarModeCombo"
+                anchors.verticalCenter: parent.verticalCenter
+                optionLabels: ["Clear", "Grade"]
+                optionValues: ["clear", "grade"]
+                selectedValue: gridDetailRoot.currentBarMode
+                onOptionSelected: function(val) {
+                    gridDetailRoot._fallbackBarMode = val
+                    if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridBarMode === "function") {
+                        statisticsHandler.setGridBarMode(val)
+                    }
+                }
+            }
+
+            Item {
+                width: 9
+                height: 30
+                anchors.verticalCenter: parent.verticalCenter
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 1
+                    height: 18
+                    color: Theme.borderDivider
+                }
+            }
+
+            Text {
+                text: "In group"
+                font.pixelSize: 11
+                color: Theme.textSecondary
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            GridHeaderCombo {
+                id: innerSortCombo
+                objectName: "gridInnerSortCombo"
+                anchors.verticalCenter: parent.verticalCenter
+                optionLabels: gridDetailRoot.currentInnerSortLabels
+                optionValues: gridDetailRoot.currentInnerSortValues
+                selectedValue: gridDetailRoot.currentInnerSortMode
+                showDirectionToggle: true
+                sortAscending: gridDetailRoot.currentInnerSortAscending
+                onOptionSelected: function(val) {
+                    gridDetailRoot._fallbackInnerSortMode = val
+                    if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridInnerSortMode === "function") {
+                        statisticsHandler.setGridInnerSortMode(val)
+                    }
+                }
+                onDirectionToggled: {
+                    var nextAsc = !gridDetailRoot.currentInnerSortAscending
+                    gridDetailRoot._fallbackInnerSortAscending = nextAsc
+                    if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridInnerSortAscending === "function") {
+                        statisticsHandler.setGridInnerSortAscending(nextAsc)
+                    }
+                }
+            }
+        }
+
+        Item {
+            id: stickyHeaderSlot
+            objectName: "stickyHeaderSlot"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: gridDetailRoot.mHeaderH
+            opacity: gridDetailRoot.stickyState.opacity
+            visible: (gridDetailRoot.stickyState.opacity > 0.001) && !Boolean(typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridChartCount === 0)
+
+            readonly property int stickyIdx: (gridDetailRoot.stickyState.tierIndex !== undefined)
+                ? gridDetailRoot.stickyState.tierIndex
+                : -1
+            readonly property var stickyTierData: (stickyIdx >= 0 && gridDetailRoot.gridTiers && stickyIdx < gridDetailRoot.gridTiers.length)
+                ? gridDetailRoot.gridTiers[stickyIdx]
+                : ({})
+            readonly property string stickyPackColor: (stickyTierData && stickyTierData.itemKind === "pack" && stickyTierData.pack && stickyTierData.pack.packColor)
+                ? String(stickyTierData.pack.packColor)
+                : ""
+            readonly property color stickyTintColor: stickyPackColor
+                ? Theme.packHeaderTint(stickyPackColor)
+                : Theme.bgSelected
+            readonly property color stickyLineColor: stickyPackColor
+                ? Theme.packHeaderLine(stickyPackColor)
+                : Theme.accent
+
+            transform: Translate {
+                y: gridDetailRoot.stickyState.translateY
+            }
+
+            // Selected-dashboard band behind the sticky header; the 2px divider below is its bottom edge.
+            // It reaches 24px above the header and fades out upward so the tint has no hard top edge.
+            Rectangle {
+                objectName: "stickyHeaderBand"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: parent.height + 24
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Theme.alpha(stickyHeaderSlot.stickyTintColor, 0.0) }
+                    GradientStop { position: 0.6; color: stickyHeaderSlot.stickyTintColor }
+                    GradientStop { position: 1.0; color: stickyHeaderSlot.stickyTintColor }
+                }
+            }
+
+            GridTierHeaderRow {
+                current: true
+                tierData: stickyHeaderSlot.stickyTierData
+            }
+
+            // Bottom 2px Divider aligned 1:1 with Left ListView top 2px divider (D_k)
+            Rectangle {
+                objectName: "stickyHeaderDivider"
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 2
+                color: stickyHeaderSlot.stickyLineColor
+            }
+        }
+    }
+
+    // 2. Main Scrollable Grid Area (exact same top y and height as Left StatisticsGridListView)
+    GridSyncedFlickable {
+        id: detailGridFlickable
+        objectName: "detailGridFlickable"
+        anchors.top: detailStickyCover.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        contentHeight: {
+            var tiers = gridDetailRoot.gridTiers || []
+            var n = tiers.length
+            var dArr = (gridDetailRoot.tierMetrics && gridDetailRoot.tierMetrics.dPositions)
+                ? gridDetailRoot.tierMetrics.dPositions
+                : []
+            var totalH = (gridDetailRoot.tierMetrics && gridDetailRoot.tierMetrics.totalContentHeight !== undefined)
+                ? Number(gridDetailRoot.tierMetrics.totalContentHeight)
+                : 0
+            var lastD = (n > 0 && n - 1 < dArr.length) ? Number(dArr[n - 1]) : 0
+            return Math.max(height, totalH, n > 0 ? (lastD + height) : 0)
+        }
+        snapPoints: {
+            if (!gridDetailRoot.hasValidMetrics) return []
+            var tiers = gridDetailRoot.gridTiers || []
+            var n = tiers.length
+            var dArr = (gridDetailRoot.tierMetrics && gridDetailRoot.tierMetrics.dPositions)
+                ? gridDetailRoot.tierMetrics.dPositions
+                : []
+            var maxY = Math.max(0, detailGridFlickable.contentHeight - detailGridFlickable.height)
+            var out = []
+            for (var k = 0; k < n && k < dArr.length; ++k) {
+                var v = Math.max(0, Math.min(maxY, Number(dArr[k])))
+                if (isNaN(v)) continue
+                if (out.length === 0 || Math.abs(v - out[out.length - 1]) > 1e-6) {
+                    out.push(v)
+                }
+            }
+            return out
+        }
+        sharedScrollY: gridDetailRoot.sharedScrollY
+        syncEnabled: gridDetailRoot.visible && gridDetailRoot.hasValidMetrics
+        onScrollSynced: function(newY) {
+            gridDetailRoot.scrollSynced(newY)
+        }
+
+        Repeater {
+            id: detailTierRepeater
+            objectName: "detailTierRepeater"
+            model: (gridDetailRoot.hasValidMetrics && gridDetailRoot.gridTiers) ? gridDetailRoot.gridTiers.length : 0
+
+            delegate: Item {
+                id: detailTierSection
+                readonly property var tierData: (gridDetailRoot.gridTiers && index < gridDetailRoot.gridTiers.length)
+                    ? gridDetailRoot.gridTiers[index]
+                    : ({})
+                readonly property var dArr: (gridDetailRoot.tierMetrics && gridDetailRoot.tierMetrics.dPositions)
+                    ? gridDetailRoot.tierMetrics.dPositions
+                    : []
+                readonly property real dStart: (index < dArr.length) ? dArr[index] : 0
+                readonly property real dEnd: (index + 1 < dArr.length) ? dArr[index + 1] : (dStart + gridDetailRoot.mMinSection)
+                readonly property bool inViewport: index > 0
+                    && (detailGridFlickable.contentY < dStart - gridDetailRoot.mHeaderH)
+                    && (dStart - gridDetailRoot.mHeaderH <= detailGridFlickable.contentY + Math.max(400, detailGridFlickable.height) + 600)
+
+                x: 0
+                y: dStart
+                width: detailGridFlickable.width
+                height: Math.max(gridDetailRoot.mMinSectionSpan, dEnd - dStart)
+
+                // Inline Tier Header (positioned at y: -36 so its bottom 2px divider sits at y: 0 == D_k;
+                // for index > 0, hidden once it enters detailStickyCover at contentY >= dStart - 36)
+                Item {
+                    id: inlineTierHeader
+                    x: 0
+                    y: -gridDetailRoot.mHeaderH
+                    width: parent.width
+                    height: gridDetailRoot.mHeaderH
+                    visible: detailTierSection.inViewport
+
+                    // Header content is only instantiated for tiers whose inline header is near the viewport
+                    Loader {
+                        anchors.fill: parent
+                        active: detailTierSection.inViewport
+                        sourceComponent: Component {
+                            Item {
+                                GridTierHeaderRow {
+                                    tierData: detailTierSection.tierData
+                                }
+
+                                Rectangle {
+                                    anchors.bottom: parent.bottom
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    height: 2
+                                    color: Theme.borderDivider
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fixed-size ring buffer pool of card rows (exact same coordinates as Grid: x = leftPad + c*(cardW+colSpacing), y = dStart + topPad + r*(cardH+rowSpacing))
+        Repeater {
+            id: detailRowRepeater
+            objectName: "detailRowRepeater"
+            model: gridDetailRoot.poolRows
+
+            delegate: Item {
+                id: cardRowItem
+                objectName: "gridCardRowSlot"
+                readonly property int poolCount: Math.max(1, gridDetailRoot.poolRows)
+                readonly property int firstR: gridDetailRoot.firstRow
+                readonly property int targetRow: firstR + (((index - firstR) % poolCount) + poolCount) % poolCount
+                readonly property bool hasRow: targetRow >= 0
+                    && targetRow < gridDetailRoot.totalRows
+                    && gridDetailRoot.rowTable.rowYs !== undefined
+                    && targetRow < gridDetailRoot.rowTable.rowYs.length
+                readonly property int tierIndex: hasRow ? Number(gridDetailRoot.rowTable.tierIndices[targetRow]) : -1
+                readonly property int rowIndex: hasRow ? Number(gridDetailRoot.rowTable.rowIndices[targetRow]) : 0
+                readonly property var tierData: (hasRow && gridDetailRoot.gridTiers && tierIndex >= 0 && tierIndex < gridDetailRoot.gridTiers.length)
+                    ? gridDetailRoot.gridTiers[tierIndex]
+                    : null
+                readonly property var chartsList: (tierData && tierData.charts) ? tierData.charts : null
+                readonly property int cols: gridDetailRoot.mColumns
+                readonly property int rowStartIdx: rowIndex * cols
+
+                visible: hasRow
+                x: gridDetailRoot.mLeftPad
+                y: hasRow ? Number(gridDetailRoot.rowTable.rowYs[targetRow]) : 0
+                width: cols * gridDetailRoot.mCardW + Math.max(0, cols - 1) * gridDetailRoot.mColSpacing
+                height: gridDetailRoot.mCardH
+
+                Repeater {
+                    id: detailRowCardsRepeater
+                    objectName: "detailRowCardsRepeater"
+                    model: Math.max(gridDetailRoot._poolCols, cardRowItem.cols)
+
+                    // Zoom: the card keeps its 112x176 layout and is uniformly scaled (vector re-render, no bitmap),
+                    // so text wrapping, badges and bars keep exact proportions at every size.
+                    delegate: GridChartCard {
+                        id: gridChartCardDelegate
+                        readonly property int chartIdx: cardRowItem.rowStartIdx + index
+                        readonly property bool hasChart: Boolean(
+                            cardRowItem.hasRow
+                            && index < cardRowItem.cols
+                            && cardRowItem.chartsList
+                            && chartIdx >= 0
+                            && chartIdx < cardRowItem.chartsList.length
+                        )
+                        x: Math.round(index * (gridDetailRoot.mCardW + gridDetailRoot.mColSpacing))
+                        y: 0
+                        transformOrigin: Item.TopLeft
+                        scale: gridDetailRoot.mScale
+                        visible: hasChart
+                        chartData: hasChart ? cardRowItem.chartsList[chartIdx] : null
+                        barMode: gridDetailRoot.currentBarMode
+                        thumbnailVersion: gridDetailRoot.currentThumbnailVersion
+                        deferThumbnail: gridDetailRoot._deferThumbnails
+                        favOverrides: gridDetailRoot.favOverrides
+                        favVersion: gridDetailRoot.favVersion
+                        forcedHover: Boolean(
+                            hasChart
+                            && gridDetailRoot.highlightSongDbId >= 0
+                            && chartData
+                            && gridChartCardDelegate.songDbId === gridDetailRoot.highlightSongDbId
+                            && (gridDetailRoot.highlightDifficulty < 0 || Number(chartData.difficulty) === gridDetailRoot.highlightDifficulty)
+                        )
+                        onHoverObserved: function(scenePos) {
+                            gridDetailRoot.cardHoverObserved(scenePos)
+                        }
+                        onCardClicked: function(songDbId, difficulty) {
+                            if (typeof statisticsHandler !== "undefined" && statisticsHandler) {
+                                statisticsHandler.selectGridChart(songDbId, difficulty)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Basic.ScrollBar {
+        id: detailVerticalBar
+        objectName: "detailVerticalBar"
+        z: 10
+        anchors.top: detailGridFlickable.top
+        anchors.bottom: detailGridFlickable.bottom
+        anchors.right: parent.right
+        anchors.rightMargin: 4
+        width: 10
+
+        policy: ScrollBar.AlwaysOn
+        size: detailGridFlickable.contentHeight > 0 ? detailGridFlickable.visibleArea.heightRatio : 1
+
+        Binding {
+            target: detailVerticalBar
+            property: "position"
+            value: detailGridFlickable.contentHeight > 0 ? detailGridFlickable.visibleArea.yPosition : 0
+            when: !detailVerticalBar.pressed
+        }
+
+        onPositionChanged: {
+            if (pressed && detailGridFlickable.contentHeight > 0) {
+                detailGridFlickable.cancelAnimations()
+                detailGridFlickable.contentY = Math.max(
+                    0,
+                    Math.min(
+                        Math.max(0, detailGridFlickable.contentHeight - detailGridFlickable.height),
+                        position * detailGridFlickable.contentHeight
+                    )
+                )
+            }
+        }
+
+        property bool showScrollbar: detailGridFlickable.moving || detailHideTimer.running || detailVerticalBar.hovered || detailVerticalBar.pressed
+        hoverEnabled: true
+        active: true
+
+        Timer { id: detailHideTimer; interval: 1000 }
+        Connections {
+            target: detailGridFlickable
+            function onContentYChanged() {
+                detailHideTimer.restart()
+            }
+        }
+        onPressedChanged: {
+            if (pressed) {
+                detailGridFlickable.cancelAnimations()
+            } else if (!detailGridFlickable.moving) {
+                detailHideTimer.restart()
+            }
+        }
+
+        opacity: showScrollbar ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+
+        background: Rectangle { color: "transparent" }
+        contentItem: Rectangle {
+            implicitWidth: 6; implicitHeight: 100; radius: 3
+            color: Theme.scrollbar
+            opacity: detailVerticalBar.pressed ? 1.0 : (detailVerticalBar.hovered ? 1.0 : 0.6)
+        }
+    }
+}

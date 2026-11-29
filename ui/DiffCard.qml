@@ -14,6 +14,7 @@ Rectangle {
     property string diffLevel: "11"
     property string diffColorTag: ""
     property bool isInscribed: false
+    property bool isVirtual: false
     property int score: 0
     property string rank: ""
     property int pure: 0
@@ -354,7 +355,7 @@ Rectangle {
                 readonly property bool framePlain: (scoreBelowMax + cut200) <= 0
                 Layout.columnSpan: 2
                 Layout.alignment: Qt.AlignRight
-                visible: frameLineCount > 0
+                visible: frameLineCount > 0 && !isVirtual
                 text: framePlain ? "FRAME" : "FRAME-" + (scoreBelowMax + cut200)
                 color: framePlain ? Theme.frameHighlight : Theme.textSecondary
                 font.bold: framePlain

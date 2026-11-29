@@ -1,12 +1,8 @@
 from utils.configuration import config, get_cache_dir
 from utils.disrupt import block_pointer_events, restore_pointer_events
-from repositories.song_repository import (
-    get_connection,
-    resolve_song_id_for_ao,
-    init_songs_db,
-    update_song_titles_from_ao,
-)
+from utils.song_db_builder import relink_songs_db
 from repositories.score_repository import ScoreRepository, PlayCountRepository, PinRepository
+import contextlib
 import sqlite3
 import time
 import os
@@ -178,6 +174,7 @@ class ArcaeaOnline:
         self.count_mode = CountModeState()
         self._mode_toggle_pending = False
         self._pin_notify_pending = False
+        self._scores_inserted: bool = False
         
         # Initialize pin_updates from database
         self._load_pin_updates_from_db()
@@ -192,7 +189,7 @@ class ArcaeaOnline:
             if not os.path.exists(self.db_path):
                 return
             
-            with sqlite3.connect(self.db_path, timeout=10) as conn:
+            with contextlib.closing(sqlite3.connect(self.db_path, timeout=10)) as conn, conn:
                 cursor = conn.cursor()
                 pin_updates = self._pin_repo.get_all_pin_updates(cursor)
                 self.status.pin_updates.update(pin_updates)
@@ -536,6 +533,7 @@ class ArcaeaOnline:
                 self.log(f"Progress changed callback error: {e}")
 
     def start(self):
+        self._scores_inserted = False
         self.status.is_running = True
         self.status.status = 'login'
         self.notify_status_changed()
@@ -768,6 +766,24 @@ class ArcaeaOnline:
                 self.log(f'Browser terminated: {type(e).__name__}; {e}', with_tag=False)
         finally:
             self.stop()
+            self._relink_after_session()
+
+    def _relink_after_session(self) -> None:
+        """세션 중 신규 점수가 INSERT된 경우에만 오프라인 relink를 1회 실행한다."""
+        if not getattr(self, "_scores_inserted", False):
+            return
+        try:
+            if relink_songs_db():
+                self.notify_data_changed()
+        except Exception as e:
+            msg = f"Relink after session failed: {e}"
+            if hasattr(self, "status"):
+                try:
+                    self.log(msg, with_tag=False)
+                except Exception:
+                    print(msg)
+            else:
+                print(msg)
     
     def _wait_for_console(self, predicate=None, timeout_ms: int = 10000) -> Optional[str]:
         """deque(항상 켜진 핸들러가 채움)를 단일 진실 소스로, predicate 매칭 메시지를 반환.
@@ -1354,7 +1370,7 @@ class ArcaeaOnline:
             
             pin_id = self.get_pin_id(difficulty)
             if pin_id:
-                with sqlite3.connect(self.db_path, timeout=10) as conn:
+                with contextlib.closing(sqlite3.connect(self.db_path, timeout=10)) as conn, conn:
                     cursor = conn.cursor()
                     self._check_pin_in_page(cursor, pin_id, page_data)
             else:
@@ -1372,7 +1388,7 @@ class ArcaeaOnline:
         # 3. DB 저장
         
         mark_write_activity("user_scores_db", "analysis_save")
-        with sqlite3.connect(self.db_path, timeout=10) as conn:
+        with contextlib.closing(sqlite3.connect(self.db_path, timeout=10)) as conn, conn:
             cursor = conn.cursor()
             self._pin_notify_pending = False
             
@@ -1414,6 +1430,7 @@ class ArcaeaOnline:
                     self.notify_pin_changed()
 
                 if len(score_inserts) > 0:
+                    self._scores_inserted = True
                     self.log(f"Saved {len(score_inserts)} records.")
                     self.notify_data_changed()
                 else:
@@ -1669,105 +1686,76 @@ class ArcaeaOnline:
         score_inserts = []
         count_updates = []
         current_year = datetime.now(timezone.utc).year
-        
-        # songs.db 연결 (실패해도 계속 진행)
-        songs_conn = None
-        songs_cursor = None
-        try:
-            init_songs_db()
-            songs_conn = get_connection()
-            songs_cursor = songs_conn.cursor()
-        except Exception as e:
-            self.log(f"Song data unavailable. Some details may be missing.")
-        
-        try:
-            for item in items:
-                diff_val = item.get('difficulty')
-                ao_song_id = item.get('song_id')
-                time_played = item.get('time_played')
-                
-                # 타이틀 추출
-                title_obj = item.get('title')
-                if isinstance(title_obj, dict):
-                    title_en = title_obj.get('en', '')
-                    title_jp = title_obj.get('ja', '')
-                else:
-                    title_en = str(title_obj) if title_obj else ''
-                    title_jp = ''
 
-                ao_artist = item.get('artist') or ''
-                
-                # 해당 채보의 곡을 songs.db에서 찾아 ao_song_id 정보 삽입 (실패해도 계속 진행)
-                if songs_cursor:
-                    try:
-                        db_song_id = resolve_song_id_for_ao(songs_cursor, ao_song_id, title_en)
-                        update_song_titles_from_ao(
-                            songs_cursor,
-                            db_song_id,
-                            title_en,
-                            title_jp,
-                            ao_artist,
-                        )
-                    except Exception:
-                        pass
-                
-                # 중복 체크
-                is_existing = self._score_repo.score_exists(cursor, ao_song_id, diff_val, time_played)
-                if is_existing:
-                    # Play Count Analyze Mode: 기존 기록이어도 play count 최신화
-                    if self.play_count_mode:
-                        yearly_play_count = item.get('yearly_play_count') or 0
-                        if yearly_play_count > 0:
-                            count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
-                    continue
+        for item in items:
+            diff_val = item.get('difficulty')
+            ao_song_id = item.get('song_id')
+            time_played = item.get('time_played')
 
-                yearly_play_index = 0
-                yearly_play_count = item.get('yearly_play_count') or 0
-                
-                # 현재 연도 플레이 카운트 업데이트 (스코어 연도와 무관)
-                if yearly_play_count > 0:
-                    count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
-                
-                score_year = datetime.fromtimestamp(time_played / 1000, tz=timezone.utc).year
+            # 타이틀 추출
+            title_obj = item.get('title')
+            if isinstance(title_obj, dict):
+                title_en = title_obj.get('en', '')
+                title_jp = title_obj.get('ja', '')
+            else:
+                title_en = str(title_obj) if title_obj else ''
+                title_jp = ''
 
-                if score_year == current_year:
-                    yearly_play_index = yearly_play_count
-                else:
-                    # 과거 스코어 → DB에서 해당 연도 카운트 조회 후 +1
-                    current_db_count = self._play_count_repo.get_yearly_count(
-                        cursor, ao_song_id, diff_val, score_year
-                    )
-                    yearly_play_index = current_db_count + 1
+            ao_artist = item.get('artist') or ''
 
-                    # 해당 연도 플레이 카운트 업데이트
-                    count_updates.append((ao_song_id, diff_val, score_year, yearly_play_index, yearly_play_index))
-                
-                row = (
-                    ao_song_id,
-                    diff_val,
-                    item.get('score'),
-                    item.get('shiny_perfect_count'),
-                    item.get('perfect_count'),
-                    item.get('near_count'),
-                    item.get('miss_count'),
-                    item.get('health'),
-                    item.get('modifier'),
-                    time_played,
-                    item.get('clear_type'),
-                    item.get('best_clear_type'),
-                    title_en,
-                    title_jp,
-                    ao_artist,
-                    item.get('user_id'),
-                    yearly_play_index,
-                    item.get('score_below_max')
+            # 중복 체크
+            is_existing = self._score_repo.score_exists(cursor, ao_song_id, diff_val, time_played)
+            if is_existing:
+                # Play Count Analyze Mode: 기존 기록이어도 play count 최신화
+                if self.play_count_mode:
+                    yearly_play_count = item.get('yearly_play_count') or 0
+                    if yearly_play_count > 0:
+                        count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
+                continue
+
+            yearly_play_index = 0
+            yearly_play_count = item.get('yearly_play_count') or 0
+
+            # 현재 연도 플레이 카운트 업데이트 (스코어 연도와 무관)
+            if yearly_play_count > 0:
+                count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
+
+            score_year = datetime.fromtimestamp(time_played / 1000, tz=timezone.utc).year
+
+            if score_year == current_year:
+                yearly_play_index = yearly_play_count
+            else:
+                # 과거 스코어 → DB에서 해당 연도 카운트 조회 후 +1
+                current_db_count = self._play_count_repo.get_yearly_count(
+                    cursor, ao_song_id, diff_val, score_year
                 )
-                score_inserts.append(row)
-        finally:
-            if songs_conn:
-                songs_conn.commit()
-                songs_conn.close()
-        
+                yearly_play_index = current_db_count + 1
+
+                # 해당 연도 플레이 카운트 업데이트
+                count_updates.append((ao_song_id, diff_val, score_year, yearly_play_index, yearly_play_index))
+
+            row = (
+                ao_song_id,
+                diff_val,
+                item.get('score'),
+                item.get('shiny_perfect_count'),
+                item.get('perfect_count'),
+                item.get('near_count'),
+                item.get('miss_count'),
+                item.get('health'),
+                item.get('modifier'),
+                time_played,
+                item.get('clear_type'),
+                item.get('best_clear_type'),
+                title_en,
+                title_jp,
+                ao_artist,
+                item.get('user_id'),
+                yearly_play_index,
+                item.get('score_below_max')
+            )
+            score_inserts.append(row)
+
         return score_inserts, count_updates
 
     def save_thumbnails(self, user_scores_data: list, difficulty: int):
@@ -1883,7 +1871,7 @@ class ArcaeaOnline:
 
     def get_pin_id(self, difficulty) -> int | None:
         try:
-            with sqlite3.connect(self.db_path, timeout=10) as conn:
+            with contextlib.closing(sqlite3.connect(self.db_path, timeout=10)) as conn, conn:
                 cursor = conn.cursor()
                 pin_id = self._pin_repo.get_pin(cursor, difficulty)
                 conn.commit()  # get_pin may INSERT if row is None

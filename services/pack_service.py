@@ -7,6 +7,7 @@ ArcaeaNap의 Pack 모드 백엔드 비즈니스 로직.
 6대 팩 정렬 및 MAX 다계층 타이브레이커 지원.
 PyQt6 의존 없이 순수 Python으로 구현된다.
 """
+import heapq
 import math
 import re
 from datetime import datetime
@@ -20,6 +21,9 @@ from models.constants import (
 
 class PackService:
     """팩 분류, 통계 집계 및 정렬 서비스."""
+
+    # 팩 정보가 결측된 곡들이 모이는 팩
+    UNCATEGORIZED_PACK_NAME = "Uncategorized"
 
     # 정규식 패턴 정의
     PAREN_PATTERN = re.compile(r"^(.+?)\s*\(\s*(.+?)\s*\)$")
@@ -53,8 +57,31 @@ class PackService:
         '10', '10+', '11', '11+', '12'
     ]
 
+    # 팩 대시보드 Top Records 리스트 최대 개수
+    TOP_RECORDS_LIMIT: int = 10
+
     def __init__(self, thumbnail_service: Optional[Any] = None):
         self.thumbnail_service = thumbnail_service
+
+    @staticmethod
+    def _resolve_anchor_difficulty(sdata: Dict[str, Any], charts: Dict[Any, Any]) -> Optional[int]:
+        """단일 순회로 charts의 정수 난이도를 추출해 anchorDifficulty를 산출한다."""
+        diffs = [
+            int(d)
+            for d in charts.keys()
+            if isinstance(d, int) or (isinstance(d, str) and d.isdigit())
+        ]
+        if not diffs:
+            return None
+        raw_anchor = sdata.get('anchor_difficulty')
+        if raw_anchor is not None:
+            try:
+                anchor_int = int(raw_anchor)
+                if anchor_int in diffs:
+                    return anchor_int
+            except (ValueError, TypeError):
+                pass
+        return min(diffs)
 
     @classmethod
     def build_main_pack_index(cls, songs_data: Any) -> Dict[str, Tuple[str, str]]:
@@ -105,7 +132,7 @@ class PackService:
 
         # pack 정보가 완전히 결측된 경우 "Uncategorized" 단일 팩으로 안전하게 수렴
         if not raw_pack:
-            return ("Uncategorized", "???")
+            return (cls.UNCATEGORIZED_PACK_NAME, "???")
 
         # World Extend / Extend Archive는 항상 넘버링에 무관하게 독립 팩 원본 유지
         if cls.WORLD_EXTEND_PATTERN.match(raw_pack):
@@ -565,12 +592,16 @@ class PackService:
         # song_is_desc(내림차순 True vs 오름차순 False)에 따른 대표 채보 추적
         rep_bp: float = -1.0 if song_is_desc else float('inf')
         rep_bp_record = None
+        fallback_bp_record = None
         rep_s_bp: float = -1.0 if song_is_desc else float('inf')
         rep_s_bp_record = None
+        fallback_s_bp_record = None
         rep_perceived_bp: float = -1.0 if song_is_desc else float('inf')
         rep_perceived_bp_record = None
+        fallback_perceived_bp_record = None
         rep_note_count: int = -1 if song_is_desc else float('inf')
         rep_note_count_record = None
+        fallback_note_count_record = None
         rep_max_loss: int = float('inf') if song_is_desc else -1
         rep_max_record = None
 
@@ -641,6 +672,7 @@ class PackService:
             'is_inscribed': False,
             'jacket_path': '',
             'song_id': '',
+            'song_db_id': -1,
             'level_str': '',
             'diff_with_level': '',
         }
@@ -657,6 +689,7 @@ class PackService:
             'is_inscribed': False,
             'jacket_path': '',
             'song_id': '',
+            'song_db_id': -1,
             'level_str': '',
             'diff_with_level': '',
         }
@@ -682,14 +715,26 @@ class PackService:
 
         # 최다 플레이 곡(Most Played) 추적 (동점 시 첫 번째 곡 우선, 미플레이 시 group_songs[0] fallback)
         most_played_song_id: str = ""
+        most_played_song_db_id: int = -1
         most_played_thumb_diff: int = 2
         most_played_song_title: str = group_songs[0].get('title') or group_songs[0].get('canonical_title') or '' if group_songs else ''
         most_played_song_count: int = 0
         max_song_plays: int = -1
 
+        top_pot_heap: List[Tuple[float, int, dict]] = []
+        top_score_heap: List[Tuple[Tuple[int, int, int], int, dict]] = []
+        most_played_heap: List[Tuple[int, int, dict]] = []
+        chart_seq = 0
+        song_seq = 0
+        thumbnail_priority = {3: 0, 4: 1, 2: 2, 1: 3, 0: 4}
+
         for sdata in group_songs:
             song_id = sdata.get('arcaea_id') or str(sdata.get('song_db_id', ''))
-            song_db_id = sdata.get('song_db_id') or sdata.get('id')
+            song_db_id = sdata.get('song_db_id') if sdata.get('song_db_id') is not None else sdata.get('id')
+            try:
+                rec_song_db_id = int(song_db_id) if song_db_id is not None else -1
+            except (ValueError, TypeError):
+                rec_song_db_id = -1
             song_title = sdata.get('title') or sdata.get('canonical_title') or 'Unknown'
             song_artist = sdata.get('artist') or ''
             song_version = sdata.get('version') or ''
@@ -721,7 +766,7 @@ class PackService:
             filtered_diffs_list: List[dict] = []
             thumbnail_difficulty = -1
             thumbnail_is_ins = False
-            THUMBNAIL_PRIORITY = {3: 0, 4: 1, 2: 2, 1: 3, 0: 4}
+            THUMBNAIL_PRIORITY = thumbnail_priority
 
             for diff in DIFFICULTY_ORDER:
                 cdata = charts.get(diff)
@@ -795,28 +840,17 @@ class PackService:
                 is_max = bool(has_score and ((loss is not None and loss == 0) or (score_below_max is not None and score_below_max == 0)))
 
                 # Inscribed 난이도 태깅 (diff == 3 and is_inscribed == 1)
-                is_ins = bool(cdata.get('is_inscribed', False)) and diff == 3
-                if is_ins:
-                    diff_name = "Inscribed"
-                    diff_color_tag = "ins"
-                    short_diff_name = "INS"
-                else:
-                    diff_name = self.DIFF_FULL_NAMES.get(diff, DIFFICULTY_NAMES.get(diff, ''))
-                    diff_color_tag = DIFFICULTY_NAMES.get(diff, '').lower()
-                    short_diff_name = DIFFICULTY_NAMES.get(diff, '')
+                is_ins, diff_name, diff_color_tag, short_diff_name, level_str, diff_with_level = (
+                    self._extract_chart_diff_meta(diff, cdata)
+                )
 
-                level_str = str(cdata.get('level_str') or cdata.get('level', '') or '')
-                diff_with_level = f"{diff_name} {level_str}".strip() if level_str else diff_name
-
-                # 대표곡 레코드 후보 갱신 (BP, S-BP, Perceived BP, Note Count)
+                # 대표곡 레코드 후보 갱신 (BP, S-BP, Perceived BP, Note Count — 결측/0 채보는 폴백으로만 보관)
                 jacket_path = self._resolve_jacket_path(song_id, diff)
 
-                # 1) Level (BP) 대표 채보: 내림차순 MAX / 오름차순 MIN
-                is_better_bp = (bp > rep_bp) if song_is_desc else (bp < rep_bp)
-                if rep_bp_record is None or is_better_bp:
-                    rep_bp = bp
-                    rep_bp_record = {
+                def _make_chart_rep_record(val: Any) -> dict:
+                    return {
                         'song_id': song_id,
+                        'song_db_id': rec_song_db_id,
                         'song_title': song_title,
                         'diff_name': diff_name,
                         'diff_index': diff,
@@ -825,59 +859,31 @@ class PackService:
                         'jacket_path': jacket_path,
                         'level_str': level_str,
                         'diff_with_level': diff_with_level,
-                        'value': bp,
+                        'value': val,
                     }
 
-                # 2) S-BP 대표 채보: 내림차순 MAX / 오름차순 MIN
-                is_better_sbp = (s_bp > rep_s_bp) if song_is_desc else (s_bp < rep_s_bp)
-                if rep_s_bp_record is None or is_better_sbp:
-                    rep_s_bp = s_bp
-                    rep_s_bp_record = {
-                        'song_id': song_id,
-                        'song_title': song_title,
-                        'diff_name': diff_name,
-                        'diff_index': diff,
-                        'diff_color_tag': diff_color_tag,
-                        'is_inscribed': is_ins,
-                        'jacket_path': jacket_path,
-                        'level_str': level_str,
-                        'diff_with_level': diff_with_level,
-                        'value': s_bp,
-                    }
-
-                # 3) Perceived BP 대표 채보: 내림차순 MAX / 오름차순 MIN
-                is_better_pbp = (perceived_bp > rep_perceived_bp) if song_is_desc else (perceived_bp < rep_perceived_bp)
-                if rep_perceived_bp_record is None or is_better_pbp:
-                    rep_perceived_bp = perceived_bp
-                    rep_perceived_bp_record = {
-                        'song_id': song_id,
-                        'song_title': song_title,
-                        'diff_name': diff_name,
-                        'diff_index': diff,
-                        'diff_color_tag': diff_color_tag,
-                        'is_inscribed': is_ins,
-                        'jacket_path': jacket_path,
-                        'level_str': level_str,
-                        'diff_with_level': diff_with_level,
-                        'value': perceived_bp,
-                    }
-
-                # 4) Note Count 대표 채보: 내림차순 MAX / 오름차순 MIN
-                is_better_notes = (note_count > rep_note_count) if song_is_desc else (note_count < rep_note_count)
-                if rep_note_count_record is None or is_better_notes:
-                    rep_note_count = note_count
-                    rep_note_count_record = {
-                        'song_id': song_id,
-                        'song_title': song_title,
-                        'diff_name': diff_name,
-                        'diff_index': diff,
-                        'diff_color_tag': diff_color_tag,
-                        'is_inscribed': is_ins,
-                        'jacket_path': jacket_path,
-                        'level_str': level_str,
-                        'diff_with_level': diff_with_level,
-                        'value': note_count,
-                    }
+                rep_bp, rep_bp_record, fallback_bp_record = self._update_rep_record(
+                    bp, rep_bp, rep_bp_record, fallback_bp_record, song_is_desc, _make_chart_rep_record
+                )
+                rep_s_bp, rep_s_bp_record, fallback_s_bp_record = self._update_rep_record(
+                    s_bp, rep_s_bp, rep_s_bp_record, fallback_s_bp_record, song_is_desc, _make_chart_rep_record
+                )
+                rep_perceived_bp, rep_perceived_bp_record, fallback_perceived_bp_record = self._update_rep_record(
+                    perceived_bp,
+                    rep_perceived_bp,
+                    rep_perceived_bp_record,
+                    fallback_perceived_bp_record,
+                    song_is_desc,
+                    _make_chart_rep_record,
+                )
+                rep_note_count, rep_note_count_record, fallback_note_count_record = self._update_rep_record(
+                    note_count,
+                    rep_note_count,
+                    rep_note_count_record,
+                    fallback_note_count_record,
+                    song_is_desc,
+                    _make_chart_rep_record,
+                )
 
                 # 5) Version 정렬 전용: 팩 출시 버전 당시에 존재했던 본편 채보 중 최고 BP 채보 (방안 A)
                 # 후속 업데이트로 추가된 채보(차트 버전이 팩 출시 버전보다 최신이거나 3.0 이전 팩의 BYD)는 배제
@@ -900,6 +906,7 @@ class PackService:
                         version_base_top_bp = bp
                         version_base_top_bp_record = {
                             'song_id': song_id,
+                            'song_db_id': rec_song_db_id,
                             'song_title': song_title,
                             'diff_name': diff_name,
                             'diff_index': diff,
@@ -918,6 +925,7 @@ class PackService:
                             version_top_bp = bp
                             version_top_bp_record = {
                                 'song_id': song_id,
+                                'song_db_id': rec_song_db_id,
                                 'song_title': song_title,
                                 'diff_name': diff_name,
                                 'diff_index': diff,
@@ -952,6 +960,7 @@ class PackService:
                             rep_max_loss = loss
                             rep_max_record = {
                                 'song_id': song_id,
+                                'song_db_id': rec_song_db_id,
                                 'song_title': song_title,
                                 'diff_name': diff_name,
                                 'diff_index': diff,
@@ -977,6 +986,7 @@ class PackService:
                     'difficultyName': short_diff_name,
                     'diffColorTag': diff_color_tag,
                     'isInscribed': is_ins,
+                    'isVirtual': bool(cdata.get('is_virtual', False)),
                     'level': str(cdata.get('level', '')),
                     'bp': bp,
                     'score': score,
@@ -989,7 +999,7 @@ class PackService:
 
                 if has_score:
                     song_has_play = True
-                    played_songs_set.add(song_id)
+                    played_songs_set.add(rec_song_db_id if rec_song_db_id >= 0 else song_id)
 
                     t_played = int(scdata.get('time_played', 0) or 0)
                     if t_played > cur_song_latest_played:
@@ -999,6 +1009,7 @@ class PackService:
                         latest_played_time = t_played
                         latest_played_record = {
                             'song_id': song_id,
+                            'song_db_id': rec_song_db_id,
                             'song_title': song_title,
                             'diff_name': diff_name,
                             'diff_index': diff,
@@ -1075,10 +1086,8 @@ class PackService:
                         if pot > cur_song_best_potential:
                             cur_song_best_potential = pot
                             cur_song_best_diff_for_potential = diff
-                        if pot > best_potential_val:
-                            best_potential_val = pot
-                            jacket_path = self._resolve_jacket_path(song_id, diff)
-                            top_potential_record = {
+                        if len(top_pot_heap) < self.TOP_RECORDS_LIMIT or pot > top_pot_heap[0][0]:
+                            pot_record = {
                                 'value': round(pot, 4),
                                 'potential': round(pot, 4),
                                 'song_title': song_title,
@@ -1088,17 +1097,23 @@ class PackService:
                                 'is_inscribed': is_ins,
                                 'jacket_path': jacket_path,
                                 'song_id': song_id,
+                                'song_db_id': rec_song_db_id,
                                 'level_str': level_str,
                                 'diff_with_level': diff_with_level,
                             }
+                            if len(top_pot_heap) < self.TOP_RECORDS_LIMIT:
+                                heapq.heappush(top_pot_heap, (pot, -chart_seq, pot_record))
+                            else:
+                                heapq.heapreplace(top_pot_heap, (pot, -chart_seq, pot_record))
+                            if pot > best_potential_val:
+                                best_potential_val = pot
+                                top_potential_record = pot_record
 
                     # 최고 점수 추적 (MAX 우선 비교 튜플: (1 if is_max else 0, score, -loss_cmp))
                     loss_cmp = loss if loss is not None else 999999
                     score_cmp = (1 if is_max else 0, score, -loss_cmp)
-                    if score_cmp > best_score_tuple:
-                        best_score_tuple = score_cmp
-                        jacket_path = self._resolve_jacket_path(song_id, diff)
-                        top_score_record = {
+                    if len(top_score_heap) < self.TOP_RECORDS_LIMIT or score_cmp > top_score_heap[0][0]:
+                        score_rec = {
                             'value': score,
                             'score': score,
                             'is_max': is_max,
@@ -1109,13 +1124,32 @@ class PackService:
                             'is_inscribed': is_ins,
                             'jacket_path': jacket_path,
                             'song_id': song_id,
+                            'song_db_id': rec_song_db_id,
                             'level_str': level_str,
                             'diff_with_level': diff_with_level,
                         }
+                        if len(top_score_heap) < self.TOP_RECORDS_LIMIT:
+                            heapq.heappush(top_score_heap, (score_cmp, -chart_seq, score_rec))
+                        else:
+                            heapq.heapreplace(top_score_heap, (score_cmp, -chart_seq, score_rec))
+                        if score_cmp > best_score_tuple:
+                            best_score_tuple = score_cmp
+                            top_score_record = score_rec
+
+                    chart_seq += 1
                 else:
                     lamp_counts['unplayed'] += 1
                     score_grade_counts['unplayed'] += 1
                     score_grade_counts['other'] += 1
+
+            # 상수 있는 채보가 없는 경우(가상 채보 전용 등) best level/diff 폴백
+            if cur_song_best_diff_for_level == -1 and filtered_diffs_list:
+                played_diffs = [d for d in filtered_diffs_list if d.get('hasScore')]
+                fallback_diff = played_diffs[-1] if played_diffs else filtered_diffs_list[-1]
+                cur_song_best_diff_for_level = fallback_diff['difficulty']
+                cur_song_best_level = fallback_diff.get('level') or '?'
+            if cur_song_best_diff_for_note_count == -1:
+                cur_song_best_note_count = 0
 
             # 썸네일 난이도 fallback (통과 채보가 없는 경우 charts 내 최고 난이도 선정)
             if thumbnail_difficulty == -1:
@@ -1150,9 +1184,46 @@ class PackService:
             if song_total_plays > max_song_plays:
                 max_song_plays = song_total_plays
                 most_played_song_id = song_id
+                most_played_song_db_id = rec_song_db_id
                 most_played_thumb_diff = thumbnail_difficulty
                 most_played_song_title = song_title
                 most_played_song_count = song_total_plays
+
+            if song_total_plays > 0 and (len(most_played_heap) < self.TOP_RECORDS_LIMIT or song_total_plays > most_played_heap[0][0]):
+                mp_best_diff = -1
+                mp_best_cdata = None
+                mp_best_key = (-1, -999)
+                for d in DIFFICULTY_ORDER:
+                    if d not in charts:
+                        continue
+                    cdata_mp = charts[d] or {}
+                    c_plays = play_counts.get((song_id, d), 0)
+                    c_key = (c_plays, -THUMBNAIL_PRIORITY.get(d, 99))
+                    if c_key > mp_best_key:
+                        mp_best_key = c_key
+                        mp_best_diff = d
+                        mp_best_cdata = cdata_mp
+                if mp_best_cdata is not None:
+                    _, mp_diff_name, mp_diff_color_tag, _, mp_level_str, mp_diff_with_level = (
+                        self._extract_chart_diff_meta(mp_best_diff, mp_best_cdata)
+                    )
+                    mp_record = {
+                        'song_id': song_id,
+                        'song_db_id': rec_song_db_id,
+                        'song_title': song_title,
+                        'play_count': song_total_plays,
+                        'diff_index': mp_best_diff,
+                        'diff_color_tag': mp_diff_color_tag,
+                        'diff_name': mp_diff_name,
+                        'level_str': mp_level_str,
+                        'diff_with_level': mp_diff_with_level,
+                        'jacket_path': self._resolve_jacket_path(song_id, mp_best_diff),
+                    }
+                    if len(most_played_heap) < self.TOP_RECORDS_LIMIT:
+                        heapq.heappush(most_played_heap, (song_total_plays, -song_seq, mp_record))
+                    else:
+                        heapq.heapreplace(most_played_heap, (song_total_plays, -song_seq, mp_record))
+            song_seq += 1
 
             if song_has_play and cur_song_best_score > 0:
                 song_best_scores.append(cur_song_best_score)
@@ -1165,6 +1236,7 @@ class PackService:
                 top_bpm_str = song_bpm_str
                 top_bpm_record = {
                     'song_id': song_id,
+                    'song_db_id': rec_song_db_id,
                     'song_title': song_title,
                     'diff_name': thumb_diff_name,
                     'diff_index': thumbnail_difficulty,
@@ -1186,6 +1258,7 @@ class PackService:
                     'song_id': song_id,
                     'songDbId': song_db_id,
                     'arcaeaId': song_id,
+                    'anchorDifficulty': self._resolve_anchor_difficulty(sdata, charts),
                     'title': song_title,
                     'artist': song_artist,
                     'bp': cur_song_best_bp,
@@ -1226,6 +1299,20 @@ class PackService:
                     'bestDiffForNoteCount': cur_song_best_diff_for_note_count,
                     'raw_data': sdata,
                 })
+
+        # 유효(>0) 대표 채보가 전혀 없는 팩은 기존 결측 폴백 레코드 사용
+        if rep_bp_record is None and fallback_bp_record is not None:
+            rep_bp_record = fallback_bp_record
+            rep_bp = float(fallback_bp_record.get('value', 0.0) or 0.0)
+        if rep_s_bp_record is None and fallback_s_bp_record is not None:
+            rep_s_bp_record = fallback_s_bp_record
+            rep_s_bp = float(fallback_s_bp_record.get('value', 0.0) or 0.0)
+        if rep_perceived_bp_record is None and fallback_perceived_bp_record is not None:
+            rep_perceived_bp_record = fallback_perceived_bp_record
+            rep_perceived_bp = float(fallback_perceived_bp_record.get('value', 0.0) or 0.0)
+        if rep_note_count_record is None and fallback_note_count_record is not None:
+            rep_note_count_record = fallback_note_count_record
+            rep_note_count = int(fallback_note_count_record.get('value', 0) or 0)
 
         # 곡 목록 Song 모드 정렬
         self._sort_song_list(built_songs, sort_mode=song_sort_mode, is_desc=song_is_desc)
@@ -1298,6 +1385,16 @@ class PackService:
         clear_count = clr_count
         clear_rate = round((clear_count / all_count * 100), 1) if all_count > 0 else 0.0
 
+        # 상위 10개 리스트 산출 (동점 시 먼저 등장한 항목 우선 — (-seq) 내림차순)
+        top_pot_heap.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        top_potential_list = [item[2] for item in top_pot_heap]
+
+        top_score_heap.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        top_score_list = [item[2] for item in top_score_heap]
+
+        most_played_heap.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        most_played_list = [item[2] for item in most_played_heap]
+
         from datetime import datetime
         current_year = datetime.now().year
 
@@ -1337,7 +1434,9 @@ class PackService:
             'count_at_top_score_below_max': count_at_top_score_below_max,
             'top_max_record': rep_max_record,
             'top_potential': top_potential_record,
+            'top_potential_list': top_potential_list,
             'top_score': top_score_record,
+            'top_score_list': top_score_list,
             'top_bp': round(rep_bp, 4) if rep_bp_record else 0.0,
             'top_bp_record': rep_bp_record,
             'max_bp': round(max_bp, 4),
@@ -1357,10 +1456,32 @@ class PackService:
             'displayValue': '',
             'most_played_jacket_path': most_played_jacket_path,
             'most_played_song_id': most_played_song_id,
+            'most_played_song_db_id': most_played_song_db_id,
             'most_played_thumb_diff': most_played_thumb_diff,
+            'most_played_list': most_played_list,
             'lamp_counts': lamp_counts,
             'songs': built_songs,
         }
+
+    def _extract_chart_diff_meta(
+        self,
+        diff: int,
+        cdata: dict,
+    ) -> Tuple[bool, str, str, str, str, str]:
+        """단일 채보의 난이도 표시 메타데이터(is_inscribed, 풀네임, 컬러 태그, 약칭, 레벨)를 반환한다."""
+        is_ins = bool(cdata.get('is_inscribed', False)) and diff == 3
+        if is_ins:
+            diff_name = "Inscribed"
+            diff_color_tag = "ins"
+            short_diff_name = "INS"
+        else:
+            diff_name = self.DIFF_FULL_NAMES.get(diff, DIFFICULTY_NAMES.get(diff, ''))
+            diff_color_tag = DIFFICULTY_NAMES.get(diff, '').lower()
+            short_diff_name = DIFFICULTY_NAMES.get(diff, '')
+
+        level_str = str(cdata.get('level_str') or cdata.get('level', '') or '')
+        diff_with_level = f"{diff_name} {level_str}".strip() if level_str else diff_name
+        return is_ins, diff_name, diff_color_tag, short_diff_name, level_str, diff_with_level
 
     def _chart_passes_filters(
         self,
@@ -1401,27 +1522,29 @@ class PackService:
             elif difficulty not in active_filters.difficulties:
                 return False
 
-            # 2. Level / BP 범위 필터
-            if active_filters.bp_mode:
-                bp = float(chart_data.get('bp', 0.0))
-                if bp < active_filters.bp_min or bp > active_filters.bp_max:
-                    return False
-            else:
-                level_str = str(chart_data.get('level', '')).strip()
-                if level_str in self.AVAILABLE_LEVELS:
-                    level_idx = self.AVAILABLE_LEVELS.index(level_str)
-                    min_idx = (
-                        self.AVAILABLE_LEVELS.index(active_filters.level_min_str)
-                        if active_filters.level_min_str in self.AVAILABLE_LEVELS
-                        else 0
-                    )
-                    max_idx = (
-                        self.AVAILABLE_LEVELS.index(active_filters.level_max_str)
-                        if active_filters.level_max_str in self.AVAILABLE_LEVELS
-                        else len(self.AVAILABLE_LEVELS) - 1
-                    )
-                    if level_idx < min_idx or level_idx > max_idx:
+            # 2. Level / BP 범위 필터 ('?' 레벨 / 가상 채보는 범위 필터에서 항상 포함)
+            level_str = str(chart_data.get('level', '')).strip()
+            is_virtual_chart = bool(chart_data.get('is_virtual', False)) or level_str == '?'
+            if not is_virtual_chart:
+                if active_filters.bp_mode:
+                    bp = float(chart_data.get('bp', 0.0) or 0.0)
+                    if bp < active_filters.bp_min or bp > active_filters.bp_max:
                         return False
+                else:
+                    if level_str in self.AVAILABLE_LEVELS:
+                        level_idx = self.AVAILABLE_LEVELS.index(level_str)
+                        min_idx = (
+                            self.AVAILABLE_LEVELS.index(active_filters.level_min_str)
+                            if active_filters.level_min_str in self.AVAILABLE_LEVELS
+                            else 0
+                        )
+                        max_idx = (
+                            self.AVAILABLE_LEVELS.index(active_filters.level_max_str)
+                            if active_filters.level_max_str in self.AVAILABLE_LEVELS
+                            else len(self.AVAILABLE_LEVELS) - 1
+                        )
+                        if level_idx < min_idx or level_idx > max_idx:
+                            return False
 
             # 3. 차트 플래그 필터 (ignore_chart, skill_issues, hard_bpm)
             for flag_name, flag_val in [
@@ -1461,6 +1584,44 @@ class PackService:
                 pass
         return ""
 
+    @staticmethod
+    def _update_rep_record(
+        val: Any,
+        cur_val: Any,
+        cur_rec: Optional[dict],
+        fallback_rec: Optional[dict],
+        is_desc: bool,
+        make_record_fn,
+    ) -> Tuple[Any, Optional[dict], Optional[dict]]:
+        """양수(>0) 채보를 우선 대표로 선택하고, 결측/0 채보는 폴백으로만 보관한다."""
+        if val > 0:
+            is_better = (val > cur_val) if is_desc else (val < cur_val)
+            if cur_rec is None or is_better:
+                return val, make_record_fn(val), fallback_rec
+            return cur_val, cur_rec, fallback_rec
+        if fallback_rec is None:
+            fallback_rec = make_record_fn(val)
+        return cur_val, cur_rec, fallback_rec
+
+    @staticmethod
+    def _numeric_sort_key(
+        val: Any,
+        name: str,
+        is_desc: bool,
+        is_missing: Optional[bool] = None,
+    ) -> Tuple[float, str]:
+        """수치 정렬 키를 생성한다. 결측(None 또는 <= 0)은 정렬 방향과 무관하게 맨 뒤."""
+        name_key = (name or '').lower()
+        if is_missing is True or val is None:
+            return (float('inf'), name_key)
+        try:
+            num = float(val)
+        except (ValueError, TypeError):
+            return (float('inf'), name_key)
+        if math.isinf(num) or math.isnan(num) or (is_missing is None and num <= 0):
+            return (float('inf'), name_key)
+        return (-num if is_desc else num, name_key)
+
     def _sort_song_list(self, songs: List[dict], sort_mode: str = "score", is_desc: bool = True):
         """팩 내 수록곡 목록 정렬 (in-place). 타이브레이커는 항상 곡명 A->Z."""
         mode = (sort_mode or "score").lower().strip()
@@ -1469,46 +1630,34 @@ class PackService:
         elif mode in ('total_play', 'total_plays', 'play_count'):
             mode = 'total_play_count'
 
+        song_numeric_fields = {
+            's_bp': 's_bp',
+            'perceived_bp': 'perceived_bp',
+            'note_count': 'note_count',
+            'length': 'length',
+            'recent_played': 'recent_played',
+        }
+
         if mode == "title":
             songs.sort(key=lambda s: s.get('title', '').lower(), reverse=is_desc)
         elif mode == "level":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('bp', 0.0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (s.get('bp', 0.0), s.get('title', '').lower()))
-        elif mode == "s_bp":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('s_bp', 0.0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (s.get('s_bp', 0.0), s.get('title', '').lower()))
-        elif mode == "perceived_bp":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('perceived_bp', 0.0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (s.get('perceived_bp', 0.0), s.get('title', '').lower()))
-        elif mode == "note_count":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('note_count', 0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (s.get('note_count', 0), s.get('title', '').lower()))
+            songs.sort(key=lambda s: self._numeric_sort_key(
+                s.get('bp'),
+                s.get('title', ''),
+                is_desc,
+                is_missing=(s.get('level') == '?' or float(s.get('bp') or 0.0) <= 0),
+            ))
+        elif mode in song_numeric_fields:
+            field = song_numeric_fields[mode]
+            songs.sort(key=lambda s: self._numeric_sort_key(s.get(field), s.get('title', ''), is_desc))
         elif mode == "bpm":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('bpm_num', 0.0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (s.get('bpm_num', 0.0), s.get('title', '').lower()))
-        elif mode == "length":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('length', 0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (s.get('length', 0), s.get('title', '').lower()))
-        elif mode == "recent_played":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('recent_played', 0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (
-                    s.get('recent_played', 0) if s.get('recent_played', 0) > 0 else float('inf'),
-                    s.get('title', '').lower()
-                ))
+            def _song_bpm_val(s: dict) -> float:
+                bpm_str = s.get('bpm', '')
+                if bpm_str:
+                    return self.parse_bpm_num(bpm_str, ascending=not is_desc)
+                return float(s.get('bpm_num') or 0.0)
+
+            songs.sort(key=lambda s: self._numeric_sort_key(_song_bpm_val(s), s.get('title', ''), is_desc))
         elif mode == "total_play_count":
             if is_desc:
                 songs.sort(key=lambda s: (-s.get('total_plays', 0), s.get('title', '').lower()))
@@ -1520,10 +1669,16 @@ class PackService:
             else:
                 songs.sort(key=lambda s: (s.get('this_year_plays', 0), s.get('title', '').lower()))
         elif mode == "potential":
-            if is_desc:
-                songs.sort(key=lambda s: (-s.get('potential', 0.0), s.get('title', '').lower()))
-            else:
-                songs.sort(key=lambda s: (s.get('potential', 0.0), s.get('title', '').lower()))
+            songs.sort(key=lambda s: self._numeric_sort_key(
+                s.get('potential'),
+                s.get('title', ''),
+                is_desc,
+                is_missing=(
+                    s.get('potential') is None
+                    or float(s.get('potential') or 0.0) <= 0
+                    or s.get('hasScore') is False
+                ),
+            ))
         elif mode == "max":
             def song_max_key_desc(s: dict):
                 if not s.get('hasScore', False):
@@ -1545,7 +1700,12 @@ class PackService:
                 songs.sort(key=song_max_key_asc)
         elif mode == "version":
             # Version 정렬 시 팩 내부 악곡끼리는 항상 최고 난이도 BP 내림차순(가장 어려운 곡이 상단), 동률 시 title A->Z
-            songs.sort(key=lambda s: (-s.get('bp', 0.0), s.get('title', '').lower()))
+            songs.sort(key=lambda s: self._numeric_sort_key(
+                s.get('bp'),
+                s.get('title', ''),
+                True,
+                is_missing=(s.get('level') == '?' or float(s.get('bp') or 0.0) <= 0),
+            ))
         else:
             # 기본값: score
             if is_desc:
@@ -1616,18 +1776,13 @@ class PackService:
                 )
 
         elif mode == "potential":
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-p.get('top_potential', {}).get('value', 0.0), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (p.get('top_potential', {}).get('value', 0.0), p.get('name', '').lower()),
-                    reverse=False
-                )
+            sorted_packs = sorted(
+                packs,
+                key=lambda p: self._numeric_sort_key(
+                    (p.get('top_potential') or {}).get('value'), p.get('name', ''), is_desc
+                ),
+                reverse=False
+            )
 
         elif mode == "max":
             def _get_loss_key(s_below):
@@ -1687,115 +1842,35 @@ class PackService:
                     reverse=False
                 )
 
-        elif mode == "length":
-            # 팩별 곡 길이 합산(=팩의 총 러닝타임)
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-p.get('total_length', 0), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (p.get('total_length', 0), p.get('name', '').lower()),
-                    reverse=False
-                )
-
-        elif mode == "recent_played":
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-p.get('latest_played_time', 0), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (
-                        p.get('latest_played_time', 0) if p.get('latest_played_time', 0) > 0 else float('inf'),
-                        p.get('name', '').lower()
-                    ),
-                    reverse=False
-                )
-
-        elif mode == "level":
-            # 팩 내 최고 BP 악곡 기준 비교
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-float(p.get('top_bp', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (float(p.get('top_bp', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-
-        elif mode == "s_bp":
-            # 팩 내 최고 S-BP 악곡 기준 비교
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-float(p.get('top_s_bp', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (float(p.get('top_s_bp', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-
-        elif mode == "perceived_bp":
-            # 팩 내 최고 Perceived-BP 악곡 기준 비교
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-float(p.get('top_perceived_bp', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (float(p.get('top_perceived_bp', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-
-        elif mode == "note_count":
-            # 팩 내 최고 Note Count 악곡 기준 비교
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-int(p.get('top_note_count', 0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (int(p.get('top_note_count', 0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-
-        elif mode == "bpm":
-            # 팩 내 최고 BPM 악곡 기준 비교
-            if is_desc:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (-float(p.get('top_bpm', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
-            else:
-                sorted_packs = sorted(
-                    packs,
-                    key=lambda p: (float(p.get('top_bpm', 0.0)), p.get('name', '').lower()),
-                    reverse=False
-                )
+        elif mode in ("length", "recent_played", "level", "s_bp", "perceived_bp", "note_count", "bpm"):
+            pack_numeric_fields = {
+                'length': 'total_length',
+                'recent_played': 'latest_played_time',
+                'level': 'top_bp',
+                's_bp': 'top_s_bp',
+                'perceived_bp': 'top_perceived_bp',
+                'note_count': 'top_note_count',
+                'bpm': 'top_bpm',
+            }
+            field = pack_numeric_fields[mode]
+            sorted_packs = sorted(
+                packs,
+                key=lambda p: self._numeric_sort_key(p.get(field), p.get('name', ''), is_desc),
+                reverse=False
+            )
 
         else:
             sorted_packs = list(packs)
+
+        # Uncategorized(팩 정보 결측 곡 묶음)는 정렬 값과 무관하게 맨 뒤.
+        # 단 버전 정렬에서는 가장 최신으로 취급(최신순이면 맨 앞, 이른순이면 맨 뒤).
+        uncategorized = [p for p in sorted_packs if p.get('name') == self.UNCATEGORIZED_PACK_NAME]
+        if uncategorized:
+            others = [p for p in sorted_packs if p.get('name') != self.UNCATEGORIZED_PACK_NAME]
+            if mode == "version" and is_desc:
+                sorted_packs = uncategorized + others
+            else:
+                sorted_packs = others + uncategorized
 
         # displayValue 및 top_representative 설정
         for p in sorted_packs:
@@ -1896,20 +1971,23 @@ class PackService:
             return {
                 'has_song': False,
                 'song_id': '',
+                'song_db_id': -1,
                 'song_title': '',
                 'diff_name': '',
                 'diff_index': -1,
                 'diff_color_tag': '',
                 'level_str': '',
                 'diff_with_level': '',
-                'value_str': '',
+                'value_str': val_str or cls.format_pack_display_value(pack, mode),
                 'jacket_path': '',
                 'is_max': False,
             }
 
+        rec_db_id = rec.get('song_db_id')
         return {
             'has_song': True,
             'song_id': rec.get('song_id', ''),
+            'song_db_id': rec_db_id if rec_db_id is not None else -1,
             'song_title': rec.get('song_title', ''),
             'diff_name': rec.get('diff_name', ''),
             'diff_index': rec.get('diff_index', -1),

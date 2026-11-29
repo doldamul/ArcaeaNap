@@ -24,6 +24,11 @@ def play_stats_difficulty(cache_path: str, difficulty: int):
     """
     Calculates Play Count and Play Time for a specific difficulty.
 
+    Counts are aggregated from play_count alone. Play time uses the length of
+    the songs.db row owning the (arcaea_id, difficulty) chart (first row if
+    multiple exist), falling back to 140 seconds when missing or when songs.db
+    is unavailable.
+
     Args:
         cache_path: 데이터 디렉토리 경로
         difficulty: Difficulty code (0=PST, 1=PRS, 2=FTR, 3=BYD, 4=ETR)
@@ -32,26 +37,64 @@ def play_stats_difficulty(cache_path: str, difficulty: int):
         tuple: (play_count, play_time_seconds)
     """
     scores_db_path = _get_scores_db_path(cache_path)
-    songs_db_path = get_db_path()
-
-    if not os.path.exists(scores_db_path) or not os.path.exists(songs_db_path):
+    if not os.path.exists(scores_db_path):
         return 0, 0
+
+    songs_db_path = get_db_path()
 
     conn = sqlite3.connect(scores_db_path)
     try:
-        conn.execute(f"ATTACH DATABASE ? AS songs_db", (songs_db_path,))
-
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT
-                SUM(pc.yearly_play_count),
-                SUM(pc.yearly_play_count * IFNULL(s.length, 140))
-            FROM play_count pc
-            JOIN songs_db.songs s ON pc.arcaea_id = s.arcaea_id
-            JOIN songs_db.charts c ON s.id = c.song_id AND pc.difficulty = c.difficulty
-            WHERE pc.difficulty = ?
-        """, (difficulty,))
-        result = cursor.fetchone()
+        result = None
+
+        attached = False
+        if songs_db_path and os.path.exists(songs_db_path):
+            try:
+                conn.execute("ATTACH DATABASE ? AS songs_db", (songs_db_path,))
+                attached = True
+            except Exception as e:
+                print(f"Warning: failed to attach songs.db for play_stats_difficulty: {e}")
+
+        if attached:
+            try:
+                cursor.execute("""
+                    SELECT
+                        SUM(agg.total_count),
+                        SUM(
+                            agg.total_count * COALESCE(
+                                (
+                                    SELECT CASE WHEN s.length > 0 THEN s.length END
+                                    FROM songs_db.songs s
+                                    JOIN songs_db.charts c ON c.song_id = s.id
+                                    WHERE s.arcaea_id = agg.arcaea_id
+                                      AND c.difficulty = agg.difficulty
+                                    ORDER BY s.id ASC
+                                    LIMIT 1
+                                ),
+                                140
+                            )
+                        )
+                    FROM (
+                        SELECT arcaea_id, difficulty, SUM(yearly_play_count) AS total_count
+                        FROM play_count
+                        WHERE difficulty = ?
+                        GROUP BY arcaea_id, difficulty
+                    ) agg
+                """, (difficulty,))
+                result = cursor.fetchone()
+            except Exception as e:
+                print(f"Warning: failed to query songs_db for play_stats_difficulty: {e}")
+                result = None
+
+        if result is None:
+            cursor.execute("""
+                SELECT
+                    SUM(yearly_play_count),
+                    SUM(yearly_play_count * 140)
+                FROM play_count
+                WHERE difficulty = ?
+            """, (difficulty,))
+            result = cursor.fetchone()
 
         if result:
             total_count = result[0] if result[0] is not None else 0
@@ -159,8 +202,7 @@ def get_best_scores_per_chart(cache_path: str):
 
 def get_play_counts(cache_path: str):
     """
-    Fetches total play count for each (arcaea_id, difficulty).
-    Only includes play counts for valid charts that exist in songs.db.
+    Fetches total play count for each (arcaea_id, difficulty) directly from play_count.
 
     Args:
         cache_path: 데이터 디렉토리 경로
@@ -169,22 +211,17 @@ def get_play_counts(cache_path: str):
         dict: {(arcaea_id, difficulty): total_play_count}
     """
     scores_db_path = _get_scores_db_path(cache_path)
-    songs_db_path = get_db_path()
 
-    if not os.path.exists(scores_db_path) or not os.path.exists(songs_db_path):
+    if not os.path.exists(scores_db_path):
         return {}
 
     conn = sqlite3.connect(scores_db_path)
     try:
-        conn.execute(f"ATTACH DATABASE ? AS songs_db", (songs_db_path,))
-
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT pc.arcaea_id, pc.difficulty, SUM(pc.yearly_play_count) as total
-            FROM play_count pc
-            JOIN songs_db.songs s ON pc.arcaea_id = s.arcaea_id
-            JOIN songs_db.charts c ON s.id = c.song_id AND pc.difficulty = c.difficulty
-            GROUP BY pc.arcaea_id, pc.difficulty
+            SELECT arcaea_id, difficulty, SUM(yearly_play_count) as total
+            FROM play_count
+            GROUP BY arcaea_id, difficulty
         """)
 
         result = {}
@@ -259,6 +296,94 @@ def _allowed_difficulties(difficulty_filter: str):
     }
 
 
+def _pick_display_title(lang: str, title_en: str, title_jp: str, fallback: str = 'Unknown Title') -> str:
+    """언어 설정에 따라 표시 제목을 선택한다."""
+    if lang == 'jp':
+        return title_jp or title_en or fallback or 'Unknown Title'
+    return title_en or title_jp or fallback or 'Unknown Title'
+
+
+def _load_songs_db_top10_meta(songs_db_path: str, lang: str):
+    """songs.db에서 채보별((aid, diff)) 및 곡 단위(aid) 메타를 로드한다."""
+    chart_meta = {}
+    song_meta_chartless = {}
+    song_meta_any = {}
+    if not songs_db_path or not os.path.exists(songs_db_path):
+        return chart_meta, song_meta_chartless, song_meta_any
+
+    conn = sqlite3.connect(songs_db_path)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(charts)")
+        has_ins_col = any(col[1] == 'is_inscribed' for col in cursor.fetchall())
+        ins_select = "IFNULL(c.is_inscribed, 0)" if has_ins_col else "0"
+
+        cursor.execute(f"""
+            SELECT s.id, s.arcaea_id, c.difficulty, s.title_en, s.title_jp, s.canonical_title, s.artist,
+                   {ins_select}
+            FROM songs s
+            LEFT JOIN charts c ON c.song_id = s.id
+            WHERE s.arcaea_id IS NOT NULL AND s.arcaea_id != ''
+            ORDER BY s.id ASC
+        """)
+        for sid, aid, diff, title_en, title_jp, canonical_title, artist, is_inscribed in cursor.fetchall():
+            display_title = _pick_display_title(lang, title_en or '', title_jp or '', canonical_title or '')
+            base_meta = {
+                'song_id': sid,
+                'arcaea_id': aid,
+                'title': display_title,
+                'artist': artist or 'Unknown Artist',
+            }
+            song_meta_any.setdefault(aid, {**base_meta, 'is_inscribed': False})
+            if diff is None:
+                song_meta_chartless.setdefault(aid, {**base_meta, 'is_inscribed': False})
+            else:
+                chart_meta[(aid, int(diff))] = {
+                    **base_meta,
+                    'is_inscribed': bool(is_inscribed),
+                }
+        return chart_meta, song_meta_chartless, song_meta_any
+    finally:
+        conn.close()
+
+
+def _load_score_fallback_meta(scores_db_path: str):
+    """user_scores.db scores 테이블에서 최신 title_en/title_jp/artist 폴백 메타를 로드한다."""
+    score_meta_chart = {}
+    score_meta_aid = {}
+    conn = sqlite3.connect(scores_db_path)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(scores)")
+        cols = {col[1] for col in cursor.fetchall()}
+        if "arcaea_id" not in cols or "difficulty" not in cols:
+            return score_meta_chart, score_meta_aid
+
+        t_en_sel = "title_en" if "title_en" in cols else "''"
+        t_jp_sel = "title_jp" if "title_jp" in cols else "''"
+        art_sel = "artist" if "artist" in cols else "''"
+        order_sel = "COALESCE(time_played, 0) DESC, rowid DESC" if "time_played" in cols else "rowid DESC"
+        cursor.execute(f"""
+            SELECT arcaea_id, difficulty, {t_en_sel}, {t_jp_sel}, {art_sel}
+            FROM scores
+            WHERE arcaea_id IS NOT NULL AND arcaea_id != '' AND difficulty IS NOT NULL
+            ORDER BY {order_sel}
+        """)
+        for aid, diff, t_en, t_jp, artist in cursor.fetchall():
+            d = int(diff)
+            for container, key in ((score_meta_chart, (aid, d)), (score_meta_aid, aid)):
+                entry = container.setdefault(key, {'title_en': '', 'title_jp': '', 'artist': ''})
+                if not entry['title_en'] and t_en:
+                    entry['title_en'] = t_en
+                if not entry['title_jp'] and t_jp:
+                    entry['title_jp'] = t_jp
+                if not entry['artist'] and artist:
+                    entry['artist'] = artist
+        return score_meta_chart, score_meta_aid
+    finally:
+        conn.close()
+
+
 def get_top_10_most_played(
     cache_path: str,
     difficulty_filter: str,
@@ -282,7 +407,7 @@ def get_top_10_most_played(
     """
     scores_db_path = _get_scores_db_path(cache_path)
     songs_db_path = get_db_path()
-    if not os.path.exists(scores_db_path) or not os.path.exists(songs_db_path):
+    if not os.path.exists(scores_db_path):
         return []
 
     allowed = _allowed_difficulties(difficulty_filter)
@@ -302,43 +427,54 @@ def get_top_10_most_played(
     if not filtered:
         return []
 
-    conn = sqlite3.connect(songs_db_path)
     try:
-        cursor = conn.cursor()
-        cursor.execute("PRAGMA table_info(charts)")
-        has_ins_col = any(col[1] == 'is_inscribed' for col in cursor.fetchall())
-
-        ins_select = "IFNULL(c.is_inscribed, 0)" if has_ins_col else "0"
-        cursor.execute(f"""
-            SELECT s.id, s.arcaea_id, c.difficulty, s.title_en, s.title_jp, s.canonical_title, s.artist,
-                   {ins_select}
-            FROM songs s
-            JOIN charts c ON c.song_id = s.id
-        """)
-        chart_meta = {}
         lang = str(song_title_language or 'en').lower()
-        for sid, aid, diff, title_en, title_jp, canonical_title, artist, is_inscribed in cursor.fetchall():
-            if lang == 'jp':
-                display_title = title_jp or title_en or canonical_title or 'Unknown Title'
-            else:
-                display_title = title_en or title_jp or canonical_title or 'Unknown Title'
-            chart_meta[(aid, int(diff))] = {
-                'song_id': sid,
+        chart_meta, song_meta_chartless, song_meta_any = _load_songs_db_top10_meta(
+            songs_db_path, lang
+        )
+
+        needs_score_fallback = any(
+            (aid, diff) not in chart_meta
+            and aid not in song_meta_chartless
+            and aid not in song_meta_any
+            for aid, diff in filtered
+        )
+        score_meta_chart, score_meta_aid = (
+            _load_score_fallback_meta(scores_db_path)
+            if needs_score_fallback
+            else ({}, {})
+        )
+
+        def _resolve_meta(aid: str, diff: int) -> dict:
+            meta = chart_meta.get((aid, diff))
+            if meta is not None:
+                return meta
+            meta = song_meta_chartless.get(aid) or song_meta_any.get(aid)
+            if meta is not None:
+                return meta
+            s_raw = score_meta_chart.get((aid, diff)) or score_meta_aid.get(aid) or {}
+            return {
+                'song_id': -1,
                 'arcaea_id': aid,
-                'title': display_title,
-                'artist': artist or 'Unknown Artist',
-                'is_inscribed': bool(is_inscribed),
+                'title': _pick_display_title(
+                    lang,
+                    s_raw.get('title_en', ''),
+                    s_raw.get('title_jp', ''),
+                    aid or 'Unknown Title',
+                ),
+                'artist': s_raw.get('artist') or 'Unknown Artist',
+                'is_inscribed': False,
             }
 
         if grouping_criteria == 'chart':
             is_unlocked = is_deinos_inscribed_played(cache_path)
-            sorted_charts = sorted(filtered.items(), key=lambda x: -x[1])[:10]
+            resolved_entries = [
+                ((arcaea_id, difficulty), play_count, _resolve_meta(arcaea_id, difficulty))
+                for (arcaea_id, difficulty), play_count in filtered.items()
+            ]
+            sorted_charts = sorted(resolved_entries, key=lambda x: -x[1])[:10]
             results = []
-            for (arcaea_id, difficulty), play_count in sorted_charts:
-                meta = chart_meta.get((arcaea_id, difficulty))
-                if not meta:
-                    continue
-
+            for (arcaea_id, difficulty), play_count, meta in sorted_charts:
                 is_ins = meta.get('is_inscribed', False) and difficulty == 3
                 if is_ins:
                     diff_name = 'INS' if is_unlocked else '???'
@@ -361,15 +497,15 @@ def get_top_10_most_played(
                 })
             return results
 
-        # grouping == 'song': aggregate by unique song row (song_id), not arcaea_id
+        # grouping == 'song': aggregate by song_id, or ('aid', arcaea_id) when missing from songs.db
         by_song = {}
-        for (aid, diff), count in filtered.items():
-            meta = chart_meta.get((aid, diff))
-            if not meta:
-                continue
+        for (aid, diff), count in sorted(filtered.items(), key=lambda x: -x[1]):
+            meta = _resolve_meta(aid, diff)
             sid = meta['song_id']
-            if sid not in by_song:
-                by_song[sid] = {
+            group_key = sid if sid != -1 else ("aid", aid)
+            if group_key not in by_song:
+                by_song[group_key] = {
+                    'song_id': sid,
                     'title': meta['title'],
                     'artist': meta['artist'],
                     'arcaeaId': meta['arcaea_id'] or '',
@@ -377,11 +513,11 @@ def get_top_10_most_played(
                     'thumbnailDifficulty': diff,
                     'thumbnailCount': 0,
                 }
-            by_song[sid]['playCount'] += count
+            by_song[group_key]['playCount'] += count
             # Pick a representative thumbnail from the most-played chart of this song.
-            if count >= by_song[sid]['thumbnailCount']:
-                by_song[sid]['thumbnailCount'] = count
-                by_song[sid]['thumbnailDifficulty'] = diff
+            if count >= by_song[group_key]['thumbnailCount']:
+                by_song[group_key]['thumbnailCount'] = count
+                by_song[group_key]['thumbnailDifficulty'] = diff
 
         if not by_song:
             return []
@@ -392,12 +528,12 @@ def get_top_10_most_played(
         )[:10]
 
         results = []
-        for sid, info in sorted_songs:
+        for _group_key, info in sorted_songs:
             results.append({
                 'title': info['title'],
                 'artist': info['artist'],
                 'playCount': info['playCount'],
-                'songDbId': sid,
+                'songDbId': info['song_id'],
                 'arcaeaId': info['arcaeaId'],
                 'difficulty': -1,
                 'thumbnailDifficulty': info['thumbnailDifficulty'],
@@ -409,8 +545,6 @@ def get_top_10_most_played(
     except Exception as e:
         print(f"Error fetching top 10: {e}")
         return []
-    finally:
-        conn.close()
 
 
 def is_deinos_inscribed_played(cache_path: str) -> bool:

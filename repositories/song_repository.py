@@ -3,42 +3,27 @@ songs.db 접근 Repository.
 
 songs/charts 테이블의 스키마 관리, 레코드 CRUD, 타이틀 해석 기능을 제공한다.
 """
+import json
 import sqlite3
 import os
-from utils.configuration import config, get_cache_dir
+import re
+from pathlib import Path
+from models.song_sources import LinkResult, SheetChart, SheetSong, WikiSong
+from utils.configuration import get_cache_dir
 
 # === 상수 ===
 
 SONGS_DB_NAME = 'songs.db'
+SONGS_DB_SCHEMA_VERSION = 2
 
 # Maps Arcaea Online 'song_id' to the Canonical Title in songs.db
 AO_ID_MAP = {
-    'quon': 'Quon(Lanota)',
-    'quonwacca': 'Quon(WACCA)',
-    'genesis': 'Genesis(Arcaea)',
-    'genesischunithm': 'Genesis(CHUNITHM)',
-    'ii': '͟͝͞Ⅱ́̕',
     'mu': 'μ',
-    'neokosmo': 'nέo κósmo',
 }
 
 # Standardizes Title differences between Wiki and DB
 # (WikiTitle, WikiArtist) -> DBTitle
-WIKI_EXCEPTION_MAP = {
-    ('Quon', 'Feryquitous'): 'Quon(Lanota)',
-    ('Quon', 'DJ Noriken'): 'Quon(WACCA)',
-    ('Genesis', 'Iris'): 'Genesis(Arcaea)',
-    ('Genesis', 'Morrigan feat.Lily'): 'Genesis(CHUNITHM)',
-}
-
-# Maps Simplified Titles (Sheet) -> Official Titles (Wiki/DB)
-TITLE_ALIAS_MAP = {
-    'II': '͟͝͞Ⅱ́̕',
-    'Anokumene': 'Anökumene',
-    'neo kosmo': 'nέo κósmo',
-    'Alice a la mode': 'Alice à la mode',
-    'April Showers': 'April showers',
-}
+WIKI_EXCEPTION_MAP = {}
 
 
 # === DB 연결 ===
@@ -48,352 +33,436 @@ def get_db_path():
     return os.path.join(get_cache_dir(), SONGS_DB_NAME)
 
 
-def get_connection():
+def get_connection(db_path: str | None = None):
     """songs.db에 대한 SQLite 연결을 반환한다."""
-    db_path = get_db_path()
+    if db_path is None:
+        db_path = get_db_path()
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
+def get_songs_db_schema_version(db_path: str) -> int:
+    """songs.db의 PRAGMA user_version을 반환한다. 파일이 없거나 읽을 수 없으면 0."""
+    if not db_path or not os.path.isfile(db_path):
+        return 0
+    conn = None
+    try:
+        uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+        row = conn.execute("PRAGMA user_version").fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
+    except (sqlite3.Error, OSError):
+        return 0
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 # === 스키마 관리 ===
 
-def init_songs_db():
-    """songs/charts 테이블을 생성하고 필요 컬럼을 보완한다."""
-    conn = get_connection()
+def init_songs_db(db_path: str | None = None):
+    """songs/charts 및 v2 소스 테이블을 생성하고 필요 컬럼을 보완한다."""
+    conn = get_connection(db_path)
+    try:
+        with conn:
+            cursor = conn.cursor()
+
+            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='songs'")
+            is_new_db = cursor.fetchone() is None
+
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS songs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    canonical_title TEXT UNIQUE,
+                    title_en TEXT,
+                    title_jp TEXT,
+                    artist TEXT,
+                    length INTEGER,
+                    bpm TEXT,
+                    arcaea_id TEXT,
+                    pack TEXT,
+                    pack_abbr TEXT,
+                    version TEXT,
+                    pack_color TEXT,
+                    sheet_title TEXT,
+                    wiki_title TEXT,
+                    anchor_difficulty INTEGER,
+                    link_status TEXT
+                )
+            ''')
+
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS charts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    song_id INTEGER,
+                    difficulty INTEGER,
+                    level TEXT,
+                    bp REAL,
+                    perceived_bp REAL,
+                    s_bp REAL,
+                    note_count INTEGER,
+                    cut_200 INTEGER,
+                    ignore_chart INTEGER,
+                    skill_issues INTEGER,
+                    hard_bpm INTEGER,
+                    is_inscribed INTEGER DEFAULT 0,
+                    version TEXT,
+                    UNIQUE(song_id, difficulty),
+                    FOREIGN KEY(song_id) REFERENCES songs(id)
+                )
+            ''')
+
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS src_sheet_charts (
+                    sheet_title TEXT NOT NULL,
+                    difficulty INTEGER NOT NULL,
+                    level TEXT,
+                    bp REAL,
+                    perceived_bp REAL,
+                    s_bp REAL,
+                    note_count INTEGER,
+                    cut_200 INTEGER,
+                    ignore_chart INTEGER,
+                    skill_issues INTEGER,
+                    hard_bpm INTEGER,
+                    is_inscribed INTEGER DEFAULT 0,
+                    UNIQUE(sheet_title, difficulty)
+                )
+            ''')
+
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS src_wiki_songs (
+                    wiki_title TEXT NOT NULL,
+                    artist TEXT,
+                    length INTEGER,
+                    bpm TEXT,
+                    pack TEXT,
+                    pack_abbr TEXT,
+                    version TEXT,
+                    pack_color TEXT,
+                    chart_versions_json TEXT,
+                    is_inscribed_byd INTEGER DEFAULT 0
+                )
+            ''')
+
+            # Simple migration for existing DBs
+            cursor.execute("PRAGMA table_info(songs)")
+            columns = [info[1] for info in cursor.fetchall()]
+            if 'bpm' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN bpm TEXT")
+            if 'title_en' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN title_en TEXT")
+            if 'title_jp' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN title_jp TEXT")
+            if 'pack' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN pack TEXT")
+            if 'pack_abbr' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN pack_abbr TEXT")
+            if 'version' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN version TEXT")
+            if 'pack_color' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN pack_color TEXT")
+            if 'sheet_title' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN sheet_title TEXT")
+            if 'wiki_title' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN wiki_title TEXT")
+            if 'anchor_difficulty' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN anchor_difficulty INTEGER")
+            if 'link_status' not in columns:
+                cursor.execute("ALTER TABLE songs ADD COLUMN link_status TEXT")
+
+            cursor.execute("PRAGMA table_info(charts)")
+            columns = [info[1] for info in cursor.fetchall()]
+
+            if 'level' not in columns:
+                cursor.execute("ALTER TABLE charts ADD COLUMN level TEXT")
+            if 'ignore_chart' not in columns:
+                cursor.execute("ALTER TABLE charts ADD COLUMN ignore_chart INTEGER")
+            if 'skill_issues' not in columns:
+                cursor.execute("ALTER TABLE charts ADD COLUMN skill_issues INTEGER")
+            if 'hard_bpm' not in columns:
+                cursor.execute("ALTER TABLE charts ADD COLUMN hard_bpm INTEGER")
+            if 'is_inscribed' not in columns:
+                cursor.execute("ALTER TABLE charts ADD COLUMN is_inscribed INTEGER DEFAULT 0")
+            if 'version' not in columns:
+                cursor.execute("ALTER TABLE charts ADD COLUMN version TEXT")
+
+            if is_new_db:
+                cursor.execute(f"PRAGMA user_version = {SONGS_DB_SCHEMA_VERSION}")
+    finally:
+        conn.close()
+
+
+# === v2 소스 저장 / 로드 / 연결 결과 기록 ===
+
+def replace_sheet_source(conn: sqlite3.Connection, songs: list[SheetSong]) -> None:
+    """src_sheet_charts 테이블을 주어진 시트 곡 목록으로 전체 교체한다."""
+    rows = [
+        (
+            song.title,
+            chart.difficulty,
+            chart.level,
+            chart.bp,
+            chart.perceived_bp,
+            chart.s_bp,
+            chart.note_count,
+            chart.cut_200,
+            chart.ignore_chart,
+            chart.skill_issues,
+            chart.hard_bpm,
+            1 if chart.is_inscribed else 0,
+        )
+        for song in songs
+        for chart in song.charts.values()
+    ]
+    with conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM src_sheet_charts")
+        if rows:
+            cursor.executemany(
+                """
+                INSERT INTO src_sheet_charts (
+                    sheet_title, difficulty, level, bp, perceived_bp, s_bp,
+                    note_count, cut_200, ignore_chart, skill_issues, hard_bpm, is_inscribed
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+
+
+def replace_wiki_source(conn: sqlite3.Connection, songs: list[WikiSong]) -> None:
+    """src_wiki_songs 테이블을 주어진 위키 곡 목록으로 전체 교체한다."""
+    rows = [
+        (
+            song.title,
+            song.artist,
+            song.length,
+            song.bpm,
+            song.pack,
+            song.pack_abbr,
+            song.version,
+            song.pack_color,
+            json.dumps({str(k): v for k, v in song.chart_versions.items()}, ensure_ascii=False),
+            1 if song.is_inscribed_byd else 0,
+        )
+        for song in songs
+    ]
+    with conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM src_wiki_songs")
+        if rows:
+            cursor.executemany(
+                """
+                INSERT INTO src_wiki_songs (
+                    wiki_title, artist, length, bpm, pack, pack_abbr,
+                    version, pack_color, chart_versions_json, is_inscribed_byd
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+
+
+def load_sources(conn: sqlite3.Connection) -> tuple[list[SheetSong], list[WikiSong]]:
+    """src_sheet_charts와 src_wiki_songs에서 원본 소스 목록을 복원한다."""
     cursor = conn.cursor()
 
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS songs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            canonical_title TEXT UNIQUE,
-            title_en TEXT,
-            title_jp TEXT,
-            artist TEXT,
-            length INTEGER,
-            bpm TEXT,
-            arcaea_id TEXT,
-            pack TEXT,
-            pack_abbr TEXT,
-            version TEXT,
-            pack_color TEXT
+    sheet_map: dict[str, dict[int, SheetChart]] = {}
+    for row in cursor.execute(
+        """
+        SELECT sheet_title, difficulty, level, bp, perceived_bp, s_bp,
+               note_count, cut_200, ignore_chart, skill_issues, hard_bpm, is_inscribed
+        FROM src_sheet_charts
+        ORDER BY rowid
+        """
+    ).fetchall():
+        sheet_title = row[0]
+        diff = int(row[1])
+        chart = SheetChart(
+            difficulty=diff,
+            level=row[2],
+            bp=row[3],
+            perceived_bp=row[4],
+            s_bp=row[5],
+            note_count=row[6],
+            cut_200=row[7],
+            ignore_chart=row[8],
+            skill_issues=row[9],
+            hard_bpm=row[10],
+            is_inscribed=int(row[11] or 0),
         )
-    ''')
+        sheet_map.setdefault(sheet_title, {})[diff] = chart
 
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS charts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            song_id INTEGER,
-            difficulty INTEGER,
-            level TEXT,
-            bp REAL,
-            perceived_bp REAL,
-            s_bp REAL,
-            note_count INTEGER,
-            cut_200 INTEGER,
-            ignore_chart INTEGER,
-            skill_issues INTEGER,
-            hard_bpm INTEGER,
-            is_inscribed INTEGER DEFAULT 0,
-            version TEXT,
-            UNIQUE(song_id, difficulty),
-            FOREIGN KEY(song_id) REFERENCES songs(id)
-        )
-    ''')
+    sheet_songs = [
+        SheetSong(title=title, charts=charts)
+        for title, charts in sheet_map.items()
+    ]
 
-    # Simple migration for existing DBs
-    cursor.execute("PRAGMA table_info(songs)")
-    columns = [info[1] for info in cursor.fetchall()]
-    if 'bpm' not in columns:
-        cursor.execute("ALTER TABLE songs ADD COLUMN bpm TEXT")
-    if 'title_en' not in columns:
-        cursor.execute("ALTER TABLE songs ADD COLUMN title_en TEXT")
-    if 'title_jp' not in columns:
-        cursor.execute("ALTER TABLE songs ADD COLUMN title_jp TEXT")
-    if 'pack' not in columns:
-        cursor.execute("ALTER TABLE songs ADD COLUMN pack TEXT")
-    if 'pack_abbr' not in columns:
-        cursor.execute("ALTER TABLE songs ADD COLUMN pack_abbr TEXT")
-    if 'version' not in columns:
-        cursor.execute("ALTER TABLE songs ADD COLUMN version TEXT")
-    if 'pack_color' not in columns:
-        cursor.execute("ALTER TABLE songs ADD COLUMN pack_color TEXT")
-
-    cursor.execute("PRAGMA table_info(charts)")
-    columns = [info[1] for info in cursor.fetchall()]
-
-    if 'level' not in columns:
-        cursor.execute("ALTER TABLE charts ADD COLUMN level TEXT")
-    if 'ignore_chart' not in columns:
-        cursor.execute("ALTER TABLE charts ADD COLUMN ignore_chart INTEGER")
-    if 'skill_issues' not in columns:
-        cursor.execute("ALTER TABLE charts ADD COLUMN skill_issues INTEGER")
-    if 'hard_bpm' not in columns:
-        cursor.execute("ALTER TABLE charts ADD COLUMN hard_bpm INTEGER")
-    if 'is_inscribed' not in columns:
-        cursor.execute("ALTER TABLE charts ADD COLUMN is_inscribed INTEGER DEFAULT 0")
-    if 'version' not in columns:
-        cursor.execute("ALTER TABLE charts ADD COLUMN version TEXT")
-
-    conn.commit()
-    conn.close()
-
-
-# === 타이틀 해석 ===
-
-def resolve_song_id(cursor, title):
-    """
-    Finds the song_id for a given title (Case-Insensitive), checking Alias Map.
-    """
-    if title in TITLE_ALIAS_MAP:
-        title = TITLE_ALIAS_MAP[title]
-
-    return resolve_song_id_with_artist(cursor, title, None)
-
-
-def resolve_song_id_with_artist(cursor, title, artist=None):
-    """
-    Finds song_id, handling specific Wiki exceptions using Artist.
-    """
-    if artist:
-        mapped_title = WIKI_EXCEPTION_MAP.get((title, artist))
-        if mapped_title:
-            title = mapped_title
-
-    cursor.execute('SELECT id FROM songs WHERE canonical_title = ?', (title,))
-    result = cursor.fetchone()
-    if result:
-        return result[0]
-
-    cursor.execute('SELECT id FROM songs WHERE lower(canonical_title) = lower(?)', (title,))
-    result = cursor.fetchone()
-
-    if result:
-        return result[0]
-    else:
-        cursor.execute('INSERT INTO songs (canonical_title) VALUES (?)', (title,))
-        return cursor.lastrowid
-
-
-def update_song_metadata(cursor, song_id, artist, length, bpm=None):
-    """
-    Updates artist, length, and bpm for a given song_id.
-    """
-    cursor.execute('''
-        UPDATE songs
-        SET artist = ?, length = ?, bpm = ?
-        WHERE id = ?
-    ''', (artist, length, bpm, song_id))
-
-
-def update_song_wiki_metadata(cursor, song_id, artist, length, bpm=None, pack=None, pack_abbr=None, version=None, pack_color=None):
-    """
-    Updates artist, length, bpm, pack, pack_abbr, version, and pack_color for a given song_id.
-    """
-    cursor.execute('''
-        UPDATE songs
-        SET artist = ?, length = ?, bpm = ?, pack = ?, pack_abbr = ?, version = ?, pack_color = ?
-        WHERE id = ?
-    ''', (artist, length, bpm, pack, pack_abbr, version, pack_color, song_id))
-
-
-def resolve_song_id_for_ao(cursor, ao_id, ao_title):
-    """
-    Arcaea Online ID로 song_id를 조회하고, 없으면 새 레코드를 생성한다.
-    arcaea_id가 비어있는 기존 레코드는 자동으로 갱신한다.
-    """
-    target_title = AO_ID_MAP.get(ao_id, ao_title)
-    cursor.execute('SELECT id, arcaea_id FROM songs WHERE canonical_title = ?', (target_title,))
-    result = cursor.fetchone()
-
-    if result:
-        db_id, existing_ao_id = result
-        if not existing_ao_id:
-            cursor.execute('UPDATE songs SET arcaea_id = ? WHERE id = ?', (ao_id, db_id))
-        return db_id
-    else:
-        cursor.execute('INSERT INTO songs (canonical_title, arcaea_id) VALUES (?, ?)', (target_title, ao_id))
-        return cursor.lastrowid
-
-
-def update_song_titles_from_ao(cursor, song_id, title_en, title_jp, artist):
-    """AO 데이터를 이용해 songs.db의 title_en/title_jp/artist 공란 필드를 채운다."""
-    cursor.execute(
-        'SELECT title_en, title_jp, artist FROM songs WHERE id = ?',
-        (song_id,)
-    )
-    row = cursor.fetchone()
-    if not row:
-        return
-
-    existing_title_en, existing_title_jp, existing_artist = row
-    updates = []
-    values = []
-
-    if (not existing_title_en) and title_en:
-        updates.append('title_en = ?')
-        values.append(title_en)
-    if (not existing_title_jp) and title_jp:
-        updates.append('title_jp = ?')
-        values.append(title_jp)
-    if (not existing_artist) and artist:
-        updates.append('artist = ?')
-        values.append(artist)
-
-    if not updates:
-        return
-
-    values.append(song_id)
-    cursor.execute(f"UPDATE songs SET {', '.join(updates)} WHERE id = ?", values)
-
-
-# === 데이터 보완 ===
-
-def fill_missing_arcaea_ids_from_scores():
-    """
-    Backfills missing arcaea_id in songs.db using data from user_scores.db.
-    """
-    scores_db_path = os.path.join(get_cache_dir(), 'user_scores.db')
-    if not os.path.exists(scores_db_path):
-        return
-
-    songs_conn = get_connection()
-    songs_cursor = songs_conn.cursor()
-
-    songs_cursor.execute("SELECT id, canonical_title FROM songs WHERE arcaea_id IS NULL OR arcaea_id = ''")
-    missing_songs = songs_cursor.fetchall()
-
-    if not missing_songs:
-        songs_conn.close()
-        return
-
-    try:
-        updated_count = 0
-        with sqlite3.connect(scores_db_path) as scores_conn:
-            scores_cursor = scores_conn.cursor()
-
-            for song_id, canonical_title in missing_songs:
-                scores_cursor.execute("SELECT arcaea_id FROM scores WHERE title_en = ? LIMIT 1", (canonical_title,))
-                row = scores_cursor.fetchone()
-
-                arcaea_id = None
-                if row:
-                    arcaea_id = row[0]
-                else:
-                    for map_id, map_title in AO_ID_MAP.items():
-                        if map_title == canonical_title:
-                            scores_cursor.execute("SELECT arcaea_id FROM scores WHERE arcaea_id = ? LIMIT 1", (map_id,))
-                            if scores_cursor.fetchone():
-                                arcaea_id = map_id
-                            break
-
-                if arcaea_id:
-                    songs_cursor.execute("UPDATE songs SET arcaea_id = ? WHERE id = ?", (arcaea_id, song_id))
-                    updated_count += 1
-
-        songs_conn.commit()
-        if updated_count > 0:
-            print(f"Backfilled arcaea_id for {updated_count} songs from user_scores.db")
-
-    except Exception as e:
-        print(f"Error filling arcaea_ids: {e}")
-    finally:
-        songs_conn.close()
-
-
-def fill_song_titles_from_scores():
-    """
-    user_scores.db의 title_en/title_jp 데이터를 songs.db에 역으로 채운다.
-    songs.db 재생성 후 호출하여 인게임 제목 데이터를 복원한다.
-    """
-    scores_db_path = os.path.join(get_cache_dir(), 'user_scores.db')
-    if not os.path.exists(scores_db_path):
-        return
-
-    songs_conn = get_connection()
-    songs_cursor = songs_conn.cursor()
-    attached = False
-
-    try:
-        songs_cursor.execute("ATTACH DATABASE ? AS user_db", (scores_db_path,))
-        attached = True
-
-        # SQLite는 UPDATE 내 상관 서브쿼리의 ORDER BY에서 바깥 테이블 컬럼을 참조하지 못하므로
-        # (no such column: songs.canonical_title) 우선순위 선정은 Python에서 수행한다.
-        score_cols = {r[1] for r in songs_cursor.execute("PRAGMA user_db.table_info(scores)")}
-        sel = lambda c: f"us.{c}" if c in score_cols else "NULL"
-        score_rows = songs_cursor.execute(f"""
-            SELECT us.arcaea_id, us.difficulty, {sel('title_en')}, {sel('title_jp')}, {sel('artist')}
-            FROM user_db.scores us
-            WHERE us.arcaea_id IS NOT NULL AND us.arcaea_id != ''
-            ORDER BY us.rowid DESC
-        """).fetchall()
-        scores_by_aid = {}
-        for aid, diff, t_en, t_jp, art in score_rows:
-            scores_by_aid.setdefault(aid, []).append((diff, t_en, t_jp, art))
-
-        chart_diffs = {}
-        for sid, diff in songs_cursor.execute("SELECT song_id, difficulty FROM charts"):
-            chart_diffs.setdefault(sid, set()).add(diff)
-
-        songs = songs_cursor.execute("""
-            SELECT id, arcaea_id, canonical_title, title_en, title_jp, artist
-            FROM songs
-            WHERE arcaea_id IS NOT NULL AND arcaea_id != ''
-        """).fetchall()
-
-        def pick(candidates, idx, canonical, diffs):
-            """우선순위(제목 일치 > 보유 난이도 > 기타), 동순위는 최신 rowid 우선."""
-            best, best_rank = None, 3
-            for cand in candidates:  # rowid DESC 순서
-                value = cand[idx]
-                if value is None or value == '':
-                    continue
-                if (cand[1] or '').lower() == (canonical or '').lower():
-                    rank = 0
-                elif cand[0] in diffs:
-                    rank = 1
-                else:
-                    rank = 2
-                if rank < best_rank:
-                    best, best_rank = value, rank
-                    if rank == 0:
-                        break
-            return best
-
-        updates = []
-        for sid, aid, canonical, cur_en, cur_jp, cur_artist in songs:
-            cands = scores_by_aid.get(aid, [])
-            diffs = chart_diffs.get(sid, set())
-            new_en = pick(cands, 1, canonical, diffs) or (cur_en or None)
-            new_jp = pick(cands, 2, canonical, diffs) or (cur_jp or None)
-            if cur_artist and cur_artist != 'Unknown':
-                new_artist = cur_artist
-            else:
-                new_artist = pick(cands, 3, canonical, diffs)
-            updates.append((new_en, new_jp, new_artist, sid))
-
-        songs_cursor.executemany(
-            "UPDATE songs SET title_en = ?, title_jp = ?, artist = ? WHERE id = ?",
-            updates,
+    wiki_songs: list[WikiSong] = []
+    for row in cursor.execute(
+        """
+        SELECT wiki_title, artist, length, bpm, pack, pack_abbr,
+               version, pack_color, chart_versions_json, is_inscribed_byd
+        FROM src_wiki_songs
+        ORDER BY rowid
+        """
+    ).fetchall():
+        raw_cv = json.loads(row[8]) if row[8] else {}
+        chart_versions = {int(k): v for k, v in raw_cv.items()}
+        wiki_songs.append(
+            WikiSong(
+                title=row[0],
+                artist=row[1] or "",
+                length=row[2],
+                bpm=row[3],
+                pack=row[4],
+                pack_abbr=row[5],
+                version=row[6],
+                pack_color=row[7],
+                chart_versions=chart_versions,
+                is_inscribed_byd=bool(row[9]),
+            )
         )
 
-        songs_conn.commit()
+    return sheet_songs, wiki_songs
 
-        restored_count = songs_cursor.execute(
-            "SELECT COUNT(*) FROM songs WHERE (title_en IS NOT NULL AND title_en != '') OR (title_jp IS NOT NULL AND title_jp != '')"
-        ).fetchone()[0]
-        print(f"[fill_song_titles_from_scores] Restored title_en/title_jp/artist for {restored_count} songs")
 
-    except Exception as e:
-        print(f"Error filling song titles from scores: {e}")
-    finally:
-        if attached:
-            try:
-                songs_cursor.execute("DETACH DATABASE user_db")
-            except Exception:
-                pass
-        songs_conn.close()
+def _unique_canonical_title(base: str, ao_id: str | None, used: set[str]) -> str:
+    """canonical_title UNIQUE 충돌 시 [arcaea_id] 또는 순번 접미로 유일화한다."""
+    if base not in used:
+        used.add(base)
+        return base
+    if ao_id:
+        candidate = f"{base} [{ao_id}]"
+        if candidate not in used:
+            used.add(candidate)
+            return candidate
+        counter = 2
+        while f"{base} [{ao_id}#{counter}]" in used:
+            counter += 1
+        candidate = f"{base} [{ao_id}#{counter}]"
+        used.add(candidate)
+        return candidate
+    counter = 2
+    while f"{base} [{counter}]" in used:
+        counter += 1
+    candidate = f"{base} [{counter}]"
+    used.add(candidate)
+    return candidate
+
+
+def write_link_result(conn: sqlite3.Connection, result: LinkResult) -> None:
+    """LinkResult를 songs/charts 테이블에 전체 교체 기록한다."""
+    with conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM charts")
+        cursor.execute("DELETE FROM songs")
+
+        used_canonical: set[str] = set()
+        for entity in result.entities:
+            sheet = entity.sheet
+            ao = entity.ao
+            wiki = entity.wiki
+
+            base_canonical = (
+                sheet.title
+                if sheet is not None
+                else (
+                    wiki.title
+                    if wiki is not None
+                    else (ao.title_en or ao.title_jp or ao.arcaea_id if ao is not None else "")
+                )
+            )
+            canonical_title = _unique_canonical_title(
+                base_canonical,
+                ao.arcaea_id if ao is not None else None,
+                used_canonical,
+            )
+
+            title_en = (
+                ao.title_en
+                if (ao is not None and ao.title_en)
+                else (sheet.title if sheet is not None else (wiki.title if wiki is not None else ""))
+            )
+            title_jp = ao.title_jp if (ao is not None and ao.title_jp) else ""
+            artist = (
+                ao.artist
+                if (ao is not None and ao.artist)
+                else (wiki.artist if (wiki is not None and wiki.artist) else "")
+            )
+
+            cursor.execute(
+                """
+                INSERT INTO songs (
+                    canonical_title, title_en, title_jp, artist,
+                    length, bpm, arcaea_id, pack, pack_abbr, version, pack_color,
+                    sheet_title, wiki_title, anchor_difficulty, link_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    canonical_title,
+                    title_en,
+                    title_jp,
+                    artist,
+                    wiki.length if wiki is not None else None,
+                    wiki.bpm if wiki is not None else None,
+                    ao.arcaea_id if ao is not None else None,
+                    wiki.pack if wiki is not None else None,
+                    wiki.pack_abbr if wiki is not None else None,
+                    wiki.version if wiki is not None else None,
+                    wiki.pack_color if wiki is not None else None,
+                    sheet.title if sheet is not None else None,
+                    wiki.title if wiki is not None else None,
+                    entity.anchor_difficulty,
+                    entity.link_status,
+                ),
+            )
+            song_id = cursor.lastrowid
+
+            if sheet is not None:
+                chart_rows = []
+                for diff, chart in sorted(sheet.charts.items()):
+                    chart_ver = (
+                        (wiki.chart_versions.get(diff) or wiki.version)
+                        if wiki is not None
+                        else None
+                    )
+                    is_inscribed = (
+                        1
+                        if (
+                            chart.is_inscribed
+                            or (diff == 3 and wiki is not None and wiki.is_inscribed_byd)
+                        )
+                        else 0
+                    )
+                    chart_rows.append(
+                        (
+                            song_id,
+                            diff,
+                            chart.level,
+                            chart.bp,
+                            chart.perceived_bp,
+                            chart.s_bp,
+                            chart.note_count,
+                            chart.cut_200,
+                            chart.ignore_chart,
+                            chart.skill_issues,
+                            chart.hard_bpm,
+                            is_inscribed,
+                            chart_ver,
+                        )
+                    )
+                if chart_rows:
+                    cursor.executemany(
+                        """
+                        INSERT INTO charts (
+                            song_id, difficulty, level, bp, perceived_bp, s_bp,
+                            note_count, cut_200, ignore_chart, skill_issues, hard_bpm,
+                            is_inscribed, version
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        chart_rows,
+                    )
 
 
 # === 조회 ===
@@ -427,12 +496,16 @@ def get_all_songs_with_charts():
         pack_abbr_select = "s.pack_abbr" if "pack_abbr" in song_cols else "''"
         version_select = "s.version" if "version" in song_cols else "''"
         pack_color_select = "s.pack_color" if "pack_color" in song_cols else "''"
+        anchor_select = "s.anchor_difficulty" if "anchor_difficulty" in song_cols else "NULL"
+        link_status_select = "s.link_status" if "link_status" in song_cols else "''"
+        sheet_title_select = "s.sheet_title" if "sheet_title" in song_cols else "''"
 
         cursor.execute(f"""
             SELECT s.arcaea_id, s.canonical_title, s.title_en, s.title_jp, s.artist, s.length, s.bpm,
                    c.difficulty, c.level, c.bp, c.s_bp, c.perceived_bp, c.note_count,
                    c.ignore_chart, c.skill_issues, c.hard_bpm, s.id, c.cut_200, {ins_select},
-                   {pack_select}, {pack_abbr_select}, {version_select}, {pack_color_select}, {c_ver_select}
+                   {pack_select}, {pack_abbr_select}, {version_select}, {pack_color_select}, {c_ver_select},
+                   {anchor_select}, {link_status_select}, {sheet_title_select}
             FROM songs s
             LEFT JOIN charts c ON s.id = c.song_id
             WHERE s.arcaea_id IS NOT NULL AND s.arcaea_id != ''
@@ -456,6 +529,9 @@ def get_all_songs_with_charts():
                     'pack_abbr': row[20] or '',
                     'version': row[21] or '',
                     'pack_color': row[22] or '',
+                    'anchor_difficulty': row[24],
+                    'link_status': row[25] or '',
+                    'sheet_title': row[26] or '',
                     'charts': {}
                 }
 
@@ -532,50 +608,6 @@ def get_song_title(arcaea_id, difficulty=None, song_title_language='en'):
         conn.close()
 
 
-def update_chart_inscribed_flag(cursor, song_id: int, difficulty: int, is_inscribed: int | bool) -> bool:
-    """
-    특정 차트의 is_inscribed 플래그를 갱신한다.
-
-    Args:
-        cursor: SQLite cursor
-        song_id: songs.id
-        difficulty: 난이도 (기본적으로 3/BYD)
-        is_inscribed: 1 (True) 또는 0 (False)
-
-    Returns:
-        bool: 업데이트 성공(영향받은 행 > 0) 여부
-    """
-    cursor.execute(
-        "UPDATE charts SET is_inscribed = ? WHERE song_id = ? AND difficulty = ?",
-        (1 if is_inscribed else 0, int(song_id), int(difficulty)),
-    )
-    return cursor.rowcount > 0
-
-
-def update_chart_version(cursor, song_id: int, difficulty: int, version: str) -> bool:
-    """
-    특정 차트의 version 정보를 갱신한다. (예: Beyond 난이도 추가 버전)
-
-    Args:
-        cursor: SQLite cursor
-        song_id: songs.id
-        difficulty: 난이도 (diff_num)
-        version: 버전 문자열 (예: '3.10.0')
-
-    Returns:
-        bool: 업데이트 성공(영향받은 행 > 0) 여부
-    """
-    if not version:
-        return False
-    cursor.execute(
-        "UPDATE charts SET version = ? WHERE song_id = ? AND difficulty = ?",
-        (str(version).strip(), int(song_id), int(difficulty)),
-    )
-    return cursor.rowcount > 0
-
-
-import re
-
 _WE_PATTERN = re.compile(r"^World\s+Extend(?:\s+(\d+))?$", re.IGNORECASE)
 _EA_PATTERN = re.compile(r"^Extend\s+Archive(?:\s+(\d+))?$", re.IGNORECASE)
 
@@ -608,6 +640,8 @@ def get_all_packs(conn=None) -> list[str]:
     """songs.db로부터 감지된 모든 고유 팩 목록을 고정 우선순위 및 알파벳순으로 정렬하여 반환한다."""
     should_close = False
     if conn is None:
+        if not os.path.exists(get_db_path()):
+            return []
         conn = get_connection()
         should_close = True
     try:
