@@ -88,7 +88,8 @@ print(root.resolve())
             $relative -eq "native/cmakelists.txt" -or
             $relative -eq "native/generated" -or $relative.StartsWith("native/generated/") -or
             $relative -eq "native/third_party" -or $relative.StartsWith("native/third_party/") -or
-            $parts -contains ".local-browsers"
+            $parts -contains ".local-browsers" -or
+            [System.IO.Path]::GetFileName($relative) -match '^icu.*\.dll$'
         if ($isForbidden) { $forbidden += $name }
     }
     if ($missing.Count -gt 0 -or $invalidRoots.Count -gt 0 -or $forbidden.Count -gt 0) {

@@ -25,6 +25,23 @@ WINDOWS_ARTIFACT_FORBIDDEN_PATHS = (
 )
 
 
+def is_bundled_icu_dll(name: str) -> bool:
+    """Qt6Core.dll must resolve ICU from Windows System32, never from the app folder.
+
+    A third-party ICU found on the build PATH (e.g. conda ICU 78) only exports
+    versioned symbols such as ``ucnv_open_78`` and breaks ``import PyQt6.QtGui``.
+    """
+    lowered = name.lower()
+    return lowered.startswith("icu") and lowered.endswith(".dll")
+
+
+def remove_bundled_icu(build_root: Path) -> tuple[Path, ...]:
+    removed = [path for path in build_root.rglob("*") if path.is_file() and is_bundled_icu_dll(path.name)]
+    for path in removed:
+        path.unlink()
+    return tuple(removed)
+
+
 def replace_bundled_playwright_app_icons(build_root: Path) -> tuple[Path, ...]:
     source = build_root / APP_ICON_RELATIVE_PATH
     if not source.is_file():
@@ -111,7 +128,7 @@ def optimize_windows_qt(build_root: Path) -> int:
     bin_dir = qt6_dir / "bin"
     wl_prefixes = (
         "Qt6Core", "Qt6Gui", "Qt6Network", "Qt6OpenGL", "Qt6Qml", "Qt6Quick",
-        "Qt6ShaderTools", "Qt6Svg", "icu", "pcre2", "zlib", "zstd",
+        "Qt6ShaderTools", "Qt6Svg", "pcre2", "zlib", "zstd",
         "libcrypto", "libssl", "d3dcompiler",
     )
     if bin_dir.is_dir():
@@ -181,6 +198,7 @@ def postprocess_windows(build_root: Path) -> None:
     remove_bundled_playwright_browsers(build_root)
     replace_bundled_playwright_app_icons(build_root)
     optimize_windows_qt(build_root)
+    remove_bundled_icu(build_root)
 
 
 def find_windows_build_root(project_root: Path) -> Path:
@@ -219,6 +237,7 @@ def verify_windows_artifact(build_root: Path) -> None:
                 or relative == "native/third_party"
                 or relative.startswith("native/third_party/")
                 or ".local-browsers" in parts
+                or is_bundled_icu_dll(path.name)
             )
             if path.suffix.lower() in WINDOWS_ARTIFACT_FORBIDDEN_SUFFIXES or is_forbidden_path:
                 forbidden.append(path)
