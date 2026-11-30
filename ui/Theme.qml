@@ -52,6 +52,34 @@ QtObject {
     // Device pixel ratio of the main window's screen, set by main.qml; read by UiIcon.
     property real screenDpr: 1
 
+    // Text vertical centering on cap height (see capCenterY).
+    property FontMetrics _capFontMetrics: FontMetrics {}
+    property var _capRiseCache: ({})
+
+    // y for a text item that puts its cap-height center (not its ascent+descent line box center) at
+    // the middle of a box of boxHeight. Fonts sit differently in their line box (Segoe UI rides low,
+    // SF Pro is balanced), so a hand-tuned offset only fits one OS. Bind it to `y` rather than using
+    // anchors.centerIn/verticalCenter + offset: anchor centering (alignWhenCentered) rounds even-height
+    // items 0.5px down, which hit Windows (9px Segoe UI is 12 tall) but not macOS (11 tall).
+    // Uses the font's design cap height (tightBoundingRect is padded ~0.3px on Windows) from one
+    // shared, cached FontMetrics instead of per-item metrics objects, since Grid cards are created in bulk.
+    function capCenterY(textItem, boxHeight) {
+        return capCenterYFor(textItem.font, textItem.baselineOffset, boxHeight)
+    }
+
+    // Same, for an item that is not a single Text (e.g. a Row of Texts sharing one font):
+    // pass that font and the baseline offset inside the item (a Row of Texts: the font's ascent).
+    function capCenterYFor(font, baselineOffset, boxHeight) {
+        var key = font.family + "|" + font.pixelSize + "|" + font.pointSize + "|" + font.weight + "|" + font.italic
+        var rise = _capRiseCache[key]
+        if (rise === undefined) {
+            _capFontMetrics.font = font
+            rise = _capFontMetrics.capitalHeight / 2
+            _capRiseCache[key] = rise
+        }
+        return boxHeight / 2 - baselineOffset + rise
+    }
+
     // Consultant Sheet flag icons (UiIcon flag_*; same in light and dark)
     readonly property color flagTrap: "#E5322D"
     readonly property color flagTrapGlyph: "#FFFFFF"

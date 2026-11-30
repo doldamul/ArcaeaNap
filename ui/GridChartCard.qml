@@ -246,8 +246,8 @@ Item {
 
                 Text {
                     id: packAbbrText
-                    anchors.centerIn: parent
-                    anchors.verticalCenterOffset: -1.25
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: Theme.capCenterY(packAbbrText, parent.height)
                     width: parent.width - 6
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
@@ -309,8 +309,7 @@ Item {
                     anchors.leftMargin: extraInfoLabel.visible ? 3 : 5
                     anchors.right: parent.right
                     anchors.rightMargin: 5
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -1.25
+                    y: Theme.capCenterY(extraInfoValue, parent.height)
                     text: cardRoot.extraValue
                     font.pixelSize: 9
                     font.bold: true
@@ -337,8 +336,8 @@ Item {
 
                 Text {
                     id: diffLevelText
-                    anchors.centerIn: parent
-                    anchors.verticalCenterOffset: -1.25
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: Theme.capCenterY(diffLevelText, parent.height)
                     horizontalAlignment: Text.AlignHCenter
                     text: {
                         if (!cardRoot.chartData) return ""
@@ -419,19 +418,11 @@ Item {
                             font.weight: Font.ExtraBold
                         }
 
-                        TextMetrics {
-                            id: othersCapMetrics
-                            font.pixelSize: 8
-                            font.weight: Font.ExtraBold
-                            text: "H"
-                        }
-
                         Row {
                             id: othersTextRow
-                            anchors.centerIn: parent
-                            // Align cap-height visual center to badge center instead of ascent+descent box center
-                            anchors.verticalCenterOffset: (othersTextRow.height > 0 ? othersTextRow.height : othersFontMetrics.height) / 2
-                                - (othersFontMetrics.ascent + othersCapMetrics.tightBoundingRect.y + othersCapMetrics.tightBoundingRect.height / 2)
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            // Cap-height center on the badge center; baseline of the Row's Texts = font ascent
+                            y: Theme.capCenterYFor(othersFontMetrics.font, othersFontMetrics.ascent, parent.height)
                             spacing: 2
                             layoutDirection: Qt.LeftToRight
 
@@ -462,8 +453,8 @@ Item {
 
                         Text {
                             id: repLevelLabel
-                            anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -1.25
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: Theme.capCenterY(repLevelLabel, parent.height)
                             horizontalAlignment: Text.AlignHCenter
                             text: diffChipBadge.repLevelText
                             font.pixelSize: 9
