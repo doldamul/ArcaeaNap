@@ -975,12 +975,15 @@ Item {
                             
                             // Search Bar
                             Rectangle {
+                                id: searchBarContainer
+                                objectName: "searchBarContainer"
                                 Layout.fillWidth: true; height: 40; radius: 10; color: Theme.bgInput
                                 RowLayout {
                                     anchors.fill: parent; anchors.margins: 10
                                     UiIcon { name: "search"; size: 14; color: Theme.textFaint }
                                     TextInput { 
                                         id: searchInput
+                                        objectName: "searchInput"
                                         text: statsRoot.searchText
                                         color: Theme.textPrimary; font.pixelSize: 14
                                         selectByMouse: true; Layout.fillWidth: true
@@ -997,6 +1000,37 @@ Item {
                                             color: Theme.textLight
                                             font.pixelSize: 14
                                             visible: !searchInput.text && !searchInput.activeFocus
+                                        }
+                                    }
+
+                                    // Clear ('x') button: visible only while there is text
+                                    Item {
+                                        id: searchClearButton
+                                        objectName: "searchClearButton"
+                                        Layout.preferredWidth: 20
+                                        Layout.preferredHeight: 20
+                                        Layout.alignment: Qt.AlignVCenter
+                                        visible: Boolean(searchInput.text)
+
+                                        UiIcon {
+                                            anchors.centerIn: parent
+                                            name: "close"
+                                            size: 14
+                                            color: searchClearMouse.containsMouse ? Theme.textPrimary : Theme.textFaint
+                                        }
+
+                                        MouseArea {
+                                            id: searchClearMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                searchInput.text = ""
+                                                // Intentional clear: apply immediately instead of waiting for the debounce
+                                                searchDebounce.stop()
+                                                if (statisticsHandler) statisticsHandler.setSearchText("")
+                                                searchInput.forceActiveFocus()
+                                            }
                                         }
                                     }
                                 }
