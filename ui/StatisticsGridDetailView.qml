@@ -376,14 +376,13 @@ Item {
             width: comboRoot.showDirectionToggle ? 24 : chevronText.implicitWidth
             height: comboRoot.showDirectionToggle ? 24 : chevronText.implicitHeight
 
-            Text {
+            UiIcon {
                 id: chevronText
                 visible: !comboRoot.showDirectionToggle
                 anchors.centerIn: parent
-                text: "▾"
-                font.pixelSize: 10
+                name: "chevron_down"
+                size: 10
                 color: Theme.dropdownChevron
-                verticalAlignment: Text.AlignVCenter
                 rotation: comboRoot.popup.visible ? 180 : 0
                 Behavior on rotation {
                     NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
@@ -398,12 +397,11 @@ Item {
                 radius: 6
                 color: innerSortDirMouse.containsMouse ? Theme.bgSelected : "transparent"
 
-                Text {
+                UiIcon {
                     anchors.centerIn: parent
-                    text: comboRoot.sortAscending ? "↑" : "↓"
+                    name: comboRoot.sortAscending ? "sort_asc" : "sort_desc"
                     color: Theme.accent
-                    font.pixelSize: 14
-                    font.bold: true
+                    size: 14
                 }
 
                 MouseArea {
@@ -447,13 +445,11 @@ Item {
                     verticalAlignment: Text.AlignVCenter
                 }
 
-                Text {
+                UiIcon {
                     visible: comboDelegateItem.isSelected
-                    text: "✓"
+                    name: "check"
                     color: Theme.dropdownItemSelectedText
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    verticalAlignment: Text.AlignVCenter
+                    size: 12
                 }
             }
 
@@ -610,21 +606,34 @@ Item {
             visible: cutStr !== ""
             radius: 10
             color: tierHeaderRow.current ? Theme.bgCard : Theme.bgButton
-            implicitWidth: detailB50CutLabel.implicitWidth + 16
+            implicitWidth: detailB50CutRow.implicitWidth + 16
             implicitHeight: tierChartCountChip.implicitHeight
             Layout.fillWidth: false
             Layout.minimumWidth: visible ? implicitWidth : 0
             Layout.alignment: Qt.AlignVCenter
 
-            Text {
-                id: detailB50CutLabel
-                objectName: "detailB50CutText"
+            Row {
+                id: detailB50CutRow
                 anchors.centerIn: parent
-                anchors.verticalCenterOffset: -0.5
-                text: detailB50CutPill.cutStr
-                font.pixelSize: 11
-                font.weight: Font.DemiBold
-                color: Theme.textSecondary
+                spacing: 3
+
+                UiIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "flag"
+                    size: 11
+                    color: Theme.textSecondary
+                }
+
+                Text {
+                    id: detailB50CutLabel
+                    objectName: "detailB50CutText"
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: -0.5
+                    text: detailB50CutPill.cutStr
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    color: Theme.textSecondary
+                }
             }
         }
 

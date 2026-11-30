@@ -54,10 +54,10 @@ Popup {
         anchors.rightMargin: -32  // to center on corner
         anchors.topMargin: -32    // to center on corner
         
-        Text {
+        UiIcon {
             anchors.centerIn: parent
-            text: "✕"
-            font.pixelSize: 18
+            name: "close"
+            size: 18
             color: Theme.textSecondary
         }
         
@@ -80,10 +80,9 @@ Popup {
             Layout.fillWidth: true
             Text { text: "Filters"; font.pixelSize: 20; font.bold: true; color: Theme.textPrimary }
             Item { Layout.fillWidth: true }
-            Text { 
-                text: "↺"
-                font.pixelSize: 26
-                font.bold: true
+            UiIcon { 
+                name: "rotate_ccw"
+                size: 24
                 color: Theme.accent
                 MouseArea {
                     anchors.fill: parent
@@ -1336,21 +1335,24 @@ Popup {
                         
                         FlagSegmentedControl {
                             id: ignoreFlagSegment
-                            flagName: "⛔ trap"
+                            flag: "trap"
+                            flagName: "trap"
                             selectedIndex: 1  // Default: Show
                             onIndexChanged: filterPopup.updateFlagFilter()
                         }
                         
                         FlagSegmentedControl {
                             id: skillFlagSegment
-                            flagName: "⚠️ individual"
+                            flag: "individual"
+                            flagName: "individual"
                             selectedIndex: 1  // Default: Show
                             onIndexChanged: filterPopup.updateFlagFilter()
                         }
 
                         FlagSegmentedControl {
                             id: hardBpmFlagSegment
-                            flagName: "⏪ hard speed"
+                            flag: "hard_bpm"
+                            flagName: "hard speed"
                             selectedIndex: 1  // Default: Show
                             onIndexChanged: filterPopup.updateFlagFilter()
                         }
@@ -1373,9 +1375,10 @@ Popup {
                         anchors.centerIn: parent
                         spacing: 8
 
-                        Text {
-                            text: "⚙️"
-                            font.pixelSize: 13
+                        UiIcon {
+                            name: "settings"
+                            size: 13
+                            color: manageExcludedMouse.containsMouse ? Theme.accent : Theme.textPrimary
                         }
 
                         Text {

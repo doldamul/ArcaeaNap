@@ -978,7 +978,7 @@ Item {
                                 Layout.fillWidth: true; height: 40; radius: 10; color: Theme.bgInput
                                 RowLayout {
                                     anchors.fill: parent; anchors.margins: 10
-                                    Text { text: "🔍"; color: Theme.textFaint }
+                                    UiIcon { name: "search"; size: 14; color: Theme.textFaint }
                                     TextInput { 
                                         id: searchInput
                                         text: statsRoot.searchText
@@ -1106,10 +1106,10 @@ Item {
                                     color: viewStyleMouse.containsMouse ? Theme.bgHover : Theme.bgButton
                                     border.width: 0
 
-                                    Text {
+                                    UiIcon {
                                         anchors.centerIn: parent
-                                        text: statsRoot.isGridMode ? "▦" : "≡"
-                                        font.pixelSize: statsRoot.isGridMode ? 13 : 15
+                                        name: statsRoot.isGridMode ? "layout_grid" : "list"
+                                        size: statsRoot.isGridMode ? 13 : 15
                                         color: viewStyleMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
                                     }
 
@@ -1145,10 +1145,10 @@ Item {
                                                   ? Theme.favoriteActive
                                                   : "transparent"
 
-                                    Text {
+                                    UiIcon {
                                         anchors.centerIn: parent
-                                        text: (statisticsHandler && statisticsHandler.favoriteFilterActive) ? "♥" : "♡"
-                                        font.pixelSize: 15
+                                        name: (statisticsHandler && statisticsHandler.favoriteFilterActive) ? "heart_filled" : "heart"
+                                        size: 15
                                         color: (statisticsHandler && statisticsHandler.favoriteFilterActive) || heartFilterMouse.containsMouse
                                                ? Theme.favoriteActive
                                                : Theme.favoriteInactive
@@ -1266,12 +1266,11 @@ Item {
                                         radius: 6
                                         color: sortArrowMouse.containsMouse ? Theme.bgSelected : "transparent"
 
-                                        Text {
+                                        UiIcon {
                                             anchors.centerIn: parent
-                                            text: statisticsHandler && statisticsHandler.sortAscending ? "↑" : "↓"
+                                            name: statisticsHandler && statisticsHandler.sortAscending ? "sort_asc" : "sort_desc"
                                             color: Theme.accent
-                                            font.pixelSize: 14
-                                            font.bold: true
+                                            size: 14
                                         }
 
                                         MouseArea {
@@ -1315,13 +1314,11 @@ Item {
                                                 verticalAlignment: Text.AlignVCenter
                                             }
 
-                                            Text {
+                                            UiIcon {
                                                 visible: sortDelegateItem.isSelected
-                                                text: "✓"
+                                                name: "check"
                                                 color: Theme.dropdownItemSelectedText
-                                                font.pixelSize: 12
-                                                font.weight: Font.DemiBold
-                                                verticalAlignment: Text.AlignVCenter
+                                                size: 12
                                             }
                                         }
                                         
@@ -1632,9 +1629,9 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Repeater {
                                         model: filterData ? filterData.data : []
-                                        Text {
-                                            text: modelData.icon
-                                            font.pixelSize: 10
+                                        SheetFlag {
+                                            flag: modelData.flag
+                                            size: 10
                                             opacity: modelData.state === "off" ? 0.3 : 1.0
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
@@ -1896,14 +1893,12 @@ Item {
                                                     property bool showPackFav: isPackFav || selectedPackHeaderCard.isItemHovered
 
                                                     // Center: Expansion indicator ("▼")
-                                                    Text {
+                                                    UiIcon {
                                                         id: selectedPackArrowText
                                                         objectName: "selectedPackArrowText"
                                                         anchors.centerIn: parent
-                                                        horizontalAlignment: Text.AlignHCenter
-                                                        verticalAlignment: Text.AlignVCenter
-                                                        text: "▼"
-                                                        font.pixelSize: 11
+                                                        name: "triangle_down_filled"
+                                                        size: 11
                                                         color: selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.accent
                                                     }
 
@@ -1921,10 +1916,10 @@ Item {
                                                         property bool effectiveFav: selectedPackFavMouse.pressed ? !parent.isPackFav : parent.isPackFav
                                                         color: (selectedPackFavMouse.containsMouse && !selectedPackFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
-                                                        Text {
+                                                        UiIcon {
                                                             anchors.centerIn: parent
-                                                            text: parent.effectiveFav ? "♥" : "♡"
-                                                            font.pixelSize: 12
+                                                            name: parent.effectiveFav ? "heart_filled" : "heart"
+                                                            size: 12
                                                             color: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
                                                         }
 
@@ -2445,10 +2440,10 @@ Item {
                                                     property bool effectiveFav: songFavMouse.pressed ? !Boolean(rowModel.isSongFavorite) : Boolean(rowModel.isSongFavorite)
                                                     color: (songFavMouse.containsMouse && !songFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
-                                                    Text {
+                                                    UiIcon {
                                                         anchors.centerIn: parent
-                                                        text: parent.effectiveFav ? "♥" : "♡"
-                                                        font.pixelSize: 12
+                                                        name: parent.effectiveFav ? "heart_filled" : "heart"
+                                                        size: 12
                                                         color: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
                                                     }
 
@@ -2666,21 +2661,21 @@ Item {
                                                                     anchors.topMargin: isValueAbove ? -3 : 0
                                                                     anchors.bottomMargin: isValueAbove ? 0 : -2
                                                                     visible: (modelData.ignoreChart || false) || (modelData.skillIssues || false) || (modelData.hardBpm || false)
-                                                                    Text {
-                                                                        text: "⛔"
-                                                                        font.pixelSize: 6
+                                                                    SheetFlag {
+                                                                        flag: "trap"
+                                                                        size: 6
                                                                         visible: modelData.ignoreChart || false
                                                                         opacity: isHighlighted ? 1.0 : 0.4
                                                                     }
-                                                                    Text {
-                                                                        text: "⚠️"
-                                                                        font.pixelSize: 6
+                                                                    SheetFlag {
+                                                                        flag: "individual"
+                                                                        size: 6
                                                                         visible: modelData.skillIssues || false
                                                                         opacity: isHighlighted ? 1.0 : 0.4
                                                                     }
-                                                                    Text {
-                                                                        text: "⏪"
-                                                                        font.pixelSize: 6
+                                                                    SheetFlag {
+                                                                        flag: "hard_bpm"
+                                                                        size: 6
                                                                         visible: modelData.hardBpm || false
                                                                         opacity: isHighlighted ? 1.0 : 0.4
                                                                     }
@@ -2818,19 +2813,19 @@ Item {
                                                             anchors.topMargin: isValueAbove ? -3 : 0
                                                             anchors.bottomMargin: isValueAbove ? 0 : -2
                                                             visible: (rowModel.ignoreChart || false) || (rowModel.skillIssues || false) || (rowModel.hardBpm || false)
-                                                            Text {
-                                                                text: "⛔"
-                                                                font.pixelSize: 6
+                                                            SheetFlag {
+                                                                flag: "trap"
+                                                                size: 6
                                                                 visible: rowModel.ignoreChart || false
                                                             }
-                                                            Text {
-                                                                text: "⚠️"
-                                                                font.pixelSize: 6
+                                                            SheetFlag {
+                                                                flag: "individual"
+                                                                size: 6
                                                                 visible: rowModel.skillIssues || false
                                                             }
-                                                            Text {
-                                                                text: "⏪"
-                                                                font.pixelSize: 6
+                                                            SheetFlag {
+                                                                flag: "hard_bpm"
+                                                                size: 6
                                                                 visible: rowModel.hardBpm || false
                                                             }
                                                         }
@@ -3004,10 +2999,10 @@ Item {
                                                         property bool effectiveFav: packFavMouse.pressed ? !packItem.isPackFavorite : packItem.isPackFavorite
                                                         color: (packFavMouse.containsMouse && !packFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
-                                                        Text {
+                                                        UiIcon {
                                                             anchors.centerIn: parent
-                                                            text: parent.effectiveFav ? "♥" : "♡"
-                                                            font.pixelSize: 12
+                                                            name: parent.effectiveFav ? "heart_filled" : "heart"
+                                                            size: 12
                                                             color: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
                                                         }
 
@@ -3291,10 +3286,10 @@ Item {
                                                     property bool effectiveFav: packSongFavMouse.pressed ? !isSongFav : isSongFav
                                                     color: (packSongFavMouse.containsMouse && !packSongFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
-                                                    Text {
+                                                    UiIcon {
                                                         anchors.centerIn: parent
-                                                        text: parent.effectiveFav ? "♥" : "♡"
-                                                        font.pixelSize: 12
+                                                        name: parent.effectiveFav ? "heart_filled" : "heart"
+                                                        size: 12
                                                         color: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
                                                     }
 
@@ -3466,7 +3461,8 @@ Item {
                                                             spacing: 0
 
                                                             Text {
-                                                                text: " / "
+                                                                // Drop the leading space after a visible chart heart (same as the song list).
+                                                                text: (index > 0 && (function() { var l = songItemData.filteredDifficulties || []; var p = l[index - 1]; return Boolean(p && p.isFavorite) || isItemHovered })()) ? "/ " : " / "
                                                                 font.pixelSize: parent.parent.parent.isStandaloneMode ? 13 : 11
                                                                 color: Theme.textFaint
                                                                 visible: index > 0
@@ -3497,19 +3493,19 @@ Item {
                                                                     anchors.bottomMargin: isValueAbove ? 0 : -2
                                                                     visible: Boolean((modelData.ignoreChart || false) || (modelData.skillIssues || false) || (modelData.hardBpm || false))
 
-                                                                    Text {
-                                                                        text: "⛔"
-                                                                        font.pixelSize: 6
+                                                                    SheetFlag {
+                                                                        flag: "trap"
+                                                                        size: 6
                                                                         visible: Boolean(modelData.ignoreChart)
                                                                     }
-                                                                    Text {
-                                                                        text: "⚠️"
-                                                                        font.pixelSize: 6
+                                                                    SheetFlag {
+                                                                        flag: "individual"
+                                                                        size: 6
                                                                         visible: Boolean(modelData.skillIssues)
                                                                     }
-                                                                    Text {
-                                                                        text: "⏪"
-                                                                        font.pixelSize: 6
+                                                                    SheetFlag {
+                                                                        flag: "hard_bpm"
+                                                                        size: 6
                                                                         visible: Boolean(modelData.hardBpm)
                                                                     }
                                                                 }
@@ -4127,7 +4123,15 @@ Item {
                     Layout.fillWidth: true; height: 60; visible: isNarrow; color: Theme.bgCard
                     RowLayout {
                         anchors.fill: parent; anchors.margins: 15
-                        Text { text: "❮ Back"; font.bold: true; color: Theme.accent; font.pixelSize: 16 
+                        Item {
+                            implicitWidth: mobileBackRow.implicitWidth
+                            implicitHeight: mobileBackRow.implicitHeight
+                            Row {
+                                id: mobileBackRow
+                                spacing: 4
+                                UiIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron_left"; size: 16; color: Theme.accent }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: "Back"; font.bold: true; color: Theme.accent; font.pixelSize: 16 }
+                            }
                             MouseArea { anchors.fill: parent; onClicked: mobileStack.pop() }
                         }
                         Item { Layout.fillWidth: true }

@@ -398,11 +398,26 @@ Window {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 24
 
-                Text {
-                    text: "Homepage ↗"
-                    font.pixelSize: 13
-                    color: homepageMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
-                    font.underline: homepageMouseArea.containsMouse
+                Item {
+                    implicitWidth: homepageLinkRow.implicitWidth
+                    implicitHeight: homepageLinkRow.implicitHeight
+                    Row {
+                        id: homepageLinkRow
+                        spacing: 4
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Homepage"
+                            font.pixelSize: 13
+                            color: homepageMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
+                            font.underline: homepageMouseArea.containsMouse
+                        }
+                        UiIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "external_link"
+                            size: 13
+                            color: homepageMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
+                        }
+                    }
                     MouseArea {
                         id: homepageMouseArea
                         anchors.fill: parent
@@ -412,11 +427,26 @@ Window {
                     }
                 }
 
-                Text {
-                    text: "Privacy Policy ↗"
-                    font.pixelSize: 13
-                    color: privacyMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
-                    font.underline: privacyMouseArea.containsMouse
+                Item {
+                    implicitWidth: privacyLinkRow.implicitWidth
+                    implicitHeight: privacyLinkRow.implicitHeight
+                    Row {
+                        id: privacyLinkRow
+                        spacing: 4
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Privacy Policy"
+                            font.pixelSize: 13
+                            color: privacyMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
+                            font.underline: privacyMouseArea.containsMouse
+                        }
+                        UiIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "external_link"
+                            size: 13
+                            color: privacyMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
+                        }
+                    }
                     MouseArea {
                         id: privacyMouseArea
                         anchors.fill: parent
@@ -426,11 +456,26 @@ Window {
                     }
                 }
 
-                Text {
-                    text: "Terms of Service ↗"
-                    font.pixelSize: 13
-                    color: termsMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
-                    font.underline: termsMouseArea.containsMouse
+                Item {
+                    implicitWidth: termsLinkRow.implicitWidth
+                    implicitHeight: termsLinkRow.implicitHeight
+                    Row {
+                        id: termsLinkRow
+                        spacing: 4
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Terms of Service"
+                            font.pixelSize: 13
+                            color: termsMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
+                            font.underline: termsMouseArea.containsMouse
+                        }
+                        UiIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "external_link"
+                            size: 13
+                            color: termsMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
+                        }
+                    }
                     MouseArea {
                         id: termsMouseArea
                         anchors.fill: parent

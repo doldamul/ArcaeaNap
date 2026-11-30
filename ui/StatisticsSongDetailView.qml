@@ -147,35 +147,55 @@ ColumnLayout {
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
 
-                                            Text {
+                                            Row {
                                                 id: backToPackLabel
                                                 objectName: "backToPackLabel"
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                text: "← Back to Pack Dashboard"
-                                                color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
-                                                font.bold: true
-                                                font.pixelSize: 13
+                                                spacing: 4
                                                 opacity: headerContainer.showBackToGrid ? 0.0 : 1.0
                                                 Behavior on opacity {
                                                     enabled: backToPackBarContainer._barShown
                                                     NumberAnimation { duration: 140; easing.type: Easing.OutQuad }
                                                 }
+                                                UiIcon {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    name: "arrow_left"
+                                                    size: 13
+                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                }
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: "Back to Pack Dashboard"
+                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                    font.bold: true
+                                                    font.pixelSize: 13
+                                                }
                                             }
 
-                                            Text {
+                                            Row {
                                                 id: backToGridLabel
                                                 objectName: "backToGridLabel"
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                text: "← Back to Grid"
-                                                color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
-                                                font.bold: true
-                                                font.pixelSize: 13
+                                                spacing: 4
                                                 opacity: headerContainer.showBackToGrid ? 1.0 : 0.0
                                                 Behavior on opacity {
                                                     enabled: backToPackBarContainer._barShown
                                                     NumberAnimation { duration: 140; easing.type: Easing.OutQuad }
+                                                }
+                                                UiIcon {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    name: "arrow_left"
+                                                    size: 13
+                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                }
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: "Back to Grid"
+                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                    font.bold: true
+                                                    font.pixelSize: 13
                                                 }
                                             }
                                         }
@@ -556,7 +576,8 @@ ColumnLayout {
                                 FavGlyph {
                                     filled: parent.effectiveFav
                                     pixelSize: 18
-                                    glyphColor: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
+                                    // Inactive outline sits on the header art: same tone as the sheet link next to it.
+                                    glyphColor: parent.effectiveFav ? Theme.favoriteActive : Theme.detailHeaderArtist
                                 }
 
                                 MouseArea {
@@ -661,13 +682,12 @@ ColumnLayout {
                                         height: 14
                                         anchors.verticalCenter: parent.verticalCenter
 
-                                        Text {
+                                        UiIcon {
                                             anchors.centerIn: parent
                                             visible: !sheetSearchButton.searching
-                                            text: "\u2197"
+                                            name: "external_link"
+                                            size: 14
                                             color: Theme.detailHeaderArtist
-                                            font.bold: true
-                                            font.pixelSize: 14
                                         }
                                         SpinnerIndicator {
                                             anchors.fill: parent

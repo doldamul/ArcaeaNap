@@ -6,16 +6,28 @@ import QtQuick.Layouts
  */
 RowLayout {
     id: flagSegmentRoot
+    property string flag: ""       // "trap" | "individual" | "hard_bpm" (SheetFlag id)
     property string flagName: ""
     property int selectedIndex: 1  // 0=Hide, 1=Show, 2=Only
     signal indexChanged(int idx)
     
     spacing: 0
     
-    Text { 
-        text: flagName
-        color: Theme.textPrimary
+    Row {
         Layout.preferredWidth: 120
+        spacing: 4
+
+        SheetFlag {
+            flag: flagSegmentRoot.flag
+            size: 13
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Text {
+            text: flagSegmentRoot.flagName
+            color: Theme.textPrimary
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
     
     Repeater {

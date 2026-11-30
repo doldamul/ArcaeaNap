@@ -786,15 +786,15 @@ def compute_b50_cut_score(chart_constant: float, floor_potential: float) -> Opti
 
 
 def _format_b50_cut_text(cut_score: Optional[int], score_display_mode: str) -> str:
-    """Format B50 entry cut score text for a valid BP tier header."""
+    """Format B50 entry cut score text for a valid BP tier header (QML draws the flag icon)."""
     if cut_score is None:
         return ""
     cut_score = max(0, int(cut_score))
     mode = str(score_display_mode or "standard").strip().lower()
     if mode == "percent":
         ceil_hundredths = (int(cut_score) + 999) // 1000
-        return f"🏁{ceil_hundredths // 100}.{ceil_hundredths % 100:02d}%"
-    return f"🏁{int(cut_score):,}"
+        return f"{ceil_hundredths // 100}.{ceil_hundredths % 100:02d}%"
+    return f"{int(cut_score):,}"
 
 
 class _CardContext(NamedTuple):

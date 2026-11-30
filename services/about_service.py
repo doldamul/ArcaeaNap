@@ -95,6 +95,13 @@ OPEN_SOURCE_ITEMS = [
         "license_file": "mit.txt",
     },
     {
+        "name": "Lucide",
+        "url": "https://lucide.dev",
+        "license": "ISC",
+        "copyright": "Lucide Contributors; portions Cole Bemis (Feather, MIT)",
+        "license_file": "lucide-isc.txt",
+    },
+    {
         "name": "win32ctypes",
         "url": "https://github.com/enthought/pywin32-ctypes",
         "license": "BSD-3-Clause",

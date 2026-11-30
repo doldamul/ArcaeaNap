@@ -49,6 +49,17 @@ QtObject {
     property color accent: isDarkMode ? "#B388FF" : "#6A0DAD"
     property color accentHover: isDarkMode ? "#D1B3FF" : "#9D70C9"
 
+    // Device pixel ratio of the main window's screen, set by main.qml; read by UiIcon.
+    property real screenDpr: 1
+
+    // Consultant Sheet flag icons (UiIcon flag_*; same in light and dark)
+    readonly property color flagTrap: "#E5322D"
+    readonly property color flagTrapGlyph: "#FFFFFF"
+    readonly property color flagIndividual: "#F5C400"
+    readonly property color flagIndividualGlyph: "#1A1A1A"
+    readonly property color flagHardBpm: "#3B82F6"
+    readonly property color flagHardBpmGlyph: "#FFFFFF"
+
     // Favorites
     readonly property color favoriteActive: "#FF5A79"
     readonly property color favoriteInactive: textMuted

@@ -28,7 +28,7 @@ Item {
         z: 10
         visible: targetView && targetView.currentIndex > 0
 
-        Text { text: "❮"; anchors.centerIn: parent; color: Theme.accent; font.bold: true }
+        UiIcon { name: "chevron_left"; size: 14; anchors.centerIn: parent; color: Theme.accent }
         MouseArea {
             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
             hoverEnabled: true
@@ -47,7 +47,7 @@ Item {
         z: 10
         visible: targetView && targetView.currentIndex < targetView.count - 1
 
-        Text { text: "❯"; anchors.centerIn: parent; color: Theme.accent; font.bold: true }
+        UiIcon { name: "chevron_right"; size: 14; anchors.centerIn: parent; color: Theme.accent }
         MouseArea {
             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
             hoverEnabled: true

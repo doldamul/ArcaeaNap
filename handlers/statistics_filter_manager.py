@@ -114,11 +114,11 @@ class StatisticsFilterManager:
         # Flags Filter
         flags = []
         if self._filter_ignore_chart != "contain":
-            flags.append({"icon": "⛔", "state": self._filter_ignore_chart})
+            flags.append({"flag": "trap", "state": self._filter_ignore_chart})
         if self._filter_skill_issues != "contain":
-            flags.append({"icon": "⚠️", "state": self._filter_skill_issues})
+            flags.append({"flag": "individual", "state": self._filter_skill_issues})
         if self._filter_hard_bpm != "contain":
-            flags.append({"icon": "⏪", "state": self._filter_hard_bpm})
+            flags.append({"flag": "hard_bpm", "state": self._filter_hard_bpm})
 
         if flags:
             filters.append({

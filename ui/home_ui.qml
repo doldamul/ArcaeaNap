@@ -392,10 +392,10 @@ Item {
                                         
                                         Repeater {
                                             model: potentialContainer.starCount
-                                            Text {
-                                                text: "★"
+                                            UiIcon {
+                                                name: "star_filled"
                                                 color: potentialContainer.colorTheme
-                                                font.pixelSize: 14
+                                                size: 14
                                                 
                                                 layer.enabled: potentialContainer.visible && potentialContainer.starCount > 0
                                                 layer.effect: MultiEffect {

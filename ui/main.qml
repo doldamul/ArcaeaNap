@@ -16,6 +16,14 @@ ApplicationWindow {
     // stuck in the hidden pre-attach state.
     property bool nativeBridgeFallbackVisible: false
 
+    // Publish this window's screen DPR once for every UiIcon (a per-icon Screen attached object was
+    // the main cost of creating icons in bulk). Follows the window across monitors.
+    Binding {
+        target: Theme
+        property: "screenDpr"
+        value: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    }
+
     // NOTE: ApplicationWindow.visibility starts as Hidden until explicitly shown.
     property bool isNativeBridgeReady: nativeBridge ? nativeBridge.available : false
     visible: usesAppWindowTitleBar
@@ -361,10 +369,18 @@ ApplicationWindow {
                     smooth: true
                 }
                 Text {
-                    text: "Consultant Sheet \u2197"
+                    text: "Consultant Sheet"
                     color: sheetLinkMouse.containsMouse ? Theme.accentHover : Theme.textSecondary
                     font.bold: true
                     font.pixelSize: 14
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                }
+                UiIcon {
+                    name: "external_link"
+                    size: 14
+                    color: sheetLinkMouse.containsMouse ? Theme.accentHover : Theme.textSecondary
                     anchors.verticalCenter: parent.verticalCenter
 
                     Behavior on color { ColorAnimation { duration: 150 } }
@@ -510,10 +526,10 @@ ApplicationWindow {
                 Behavior on opacity { NumberAnimation { duration: 200 } }
             }
 
-            Text {
+            UiIcon {
                 id: settingsIcon
-                text: "⚙️"
-                font.pixelSize: 22
+                name: "settings"
+                size: 22
                 anchors.centerIn: parent
                 color: settingsMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
                 Behavior on color { ColorAnimation { duration: 200 } }

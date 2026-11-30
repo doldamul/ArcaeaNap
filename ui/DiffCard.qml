@@ -82,10 +82,10 @@ Rectangle {
         property bool effectiveFav: cardFavMouse.pressed ? !diffCardRoot.isFavorite : diffCardRoot.isFavorite
         color: (cardFavMouse.containsMouse && !cardFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
-        Text {
+        UiIcon {
             anchors.centerIn: parent
-            text: parent.effectiveFav ? "♥" : "♡"
-            font.pixelSize: 13
+            name: parent.effectiveFav ? "heart_filled" : "heart"
+            size: 13
             color: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
         }
 
@@ -397,9 +397,10 @@ Rectangle {
                 visible: ignoreChart || skillIssues || hardBpm
                 
                 // ⛔ Trap badge
-                Text {
-                    text: "⛔"
-                    font.pixelSize: 13
+                SheetFlag {
+                    flag: "trap"
+                    size: 13
+                    fitIcon: true
                     visible: ignoreChart
                     
                     MouseArea {
@@ -421,9 +422,10 @@ Rectangle {
                 }
                 
                 // ⚠️ Individual badge
-                Text {
-                    text: "⚠️"
-                    font.pixelSize: 13
+                SheetFlag {
+                    flag: "individual"
+                    size: 13
+                    fitIcon: true
                     visible: skillIssues
 
                     MouseArea {
@@ -445,9 +447,10 @@ Rectangle {
                 }
 
                 // ⏪ Hard speed badge
-                Text {
-                    text: "⏪"
-                    font.pixelSize: 13
+                SheetFlag {
+                    flag: "hard_bpm"
+                    size: 13
+                    fitIcon: true
                     visible: hardBpm
 
                     MouseArea {

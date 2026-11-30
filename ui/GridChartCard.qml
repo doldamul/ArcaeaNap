@@ -800,25 +800,28 @@ Item {
                     anchors.verticalCenterOffset: -0.75
                     spacing: 1
 
-                    Text {
+                    SheetFlag {
+                        renderScale: cardRoot.scale
                         objectName: "flagTrapIcon"
                         visible: cardRoot.hasIgnoreChart
-                        text: "⛔"
-                        font.pixelSize: 10
+                        flag: "trap"
+                        size: 10
                     }
 
-                    Text {
+                    SheetFlag {
+                        renderScale: cardRoot.scale
                         objectName: "flagIndividualIcon"
                         visible: cardRoot.hasSkillIssues
-                        text: "⚠️"
-                        font.pixelSize: 10
+                        flag: "individual"
+                        size: 10
                     }
 
-                    Text {
+                    SheetFlag {
+                        renderScale: cardRoot.scale
                         objectName: "flagHardBpmIcon"
                         visible: cardRoot.hasHardBpm
-                        text: "⏪"
-                        font.pixelSize: 10
+                        flag: "hard_bpm"
+                        size: 10
                     }
                 }
 

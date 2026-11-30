@@ -46,11 +46,21 @@ Item {
             anchors.margins: 20
             spacing: 12
 
-            Text {
-                text: "⚠ Concurrent Write Risk Detected"
-                font.bold: true
-                font.pixelSize: 16
-                color: Theme.browserBtnBg
+            Row {
+                spacing: 6
+                UiIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "warning"
+                    size: 16
+                    color: Theme.browserBtnBg
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Concurrent Write Risk Detected"
+                    font.bold: true
+                    font.pixelSize: 16
+                    color: Theme.browserBtnBg
+                }
             }
 
             Text {
@@ -116,11 +126,21 @@ Item {
             anchors.margins: 20
             spacing: 12
 
-            Text {
-                text: "⚠ Browser Not Installed"
-                font.bold: true
-                font.pixelSize: 16
-                color: Theme.browserBtnBg
+            Row {
+                spacing: 6
+                UiIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "warning"
+                    size: 16
+                    color: Theme.browserBtnBg
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Browser Not Installed"
+                    font.bold: true
+                    font.pixelSize: 16
+                    color: Theme.browserBtnBg
+                }
             }
 
             Text {
@@ -190,11 +210,21 @@ Item {
             anchors.margins: 20
             spacing: 12
 
-            Text {
-                text: "⚠ Database Missing"
-                font.bold: true
-                font.pixelSize: 16
-                color: Theme.browserBtnBg
+            Row {
+                spacing: 6
+                UiIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "warning"
+                    size: 16
+                    color: Theme.browserBtnBg
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Database Missing"
+                    font.bold: true
+                    font.pixelSize: 16
+                    color: Theme.browserBtnBg
+                }
             }
 
             Text {
@@ -327,8 +357,8 @@ Item {
                             Row {
                                 anchors.centerIn: parent
                                 spacing: 10
-                                Text { text: "▶"; color: Theme.bgCard; font.pixelSize: 18 }
-                                Text { text: "Start Analysis"; color: Theme.bgCard; font.bold: true; font.pixelSize: 18 }
+                                UiIcon { name: "play_filled"; color: Theme.bgCard; size: 16; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: "Start Analysis"; color: Theme.bgCard; font.bold: true; font.pixelSize: 18; anchors.verticalCenter: parent.verticalCenter }
                             }
                             MouseArea {
                                 anchors.fill: parent
@@ -366,9 +396,9 @@ Item {
                                         color: Theme.textPrimary 
                                     }
                                     
-                                    Text {
-                                        text: "ⓘ"
-                                        font.pixelSize: 14
+                                    UiIcon {
+                                        name: "info"
+                                        size: 14
                                         color: analyzeModeHelpMouse.containsMouse ? Theme.accent : Theme.textLight
                                         
                                         MouseArea {
@@ -1213,7 +1243,7 @@ Item {
                                             Text {
                                                 text: {
                                                     if (progressContainer.isPlayCountMode) {
-                                                        if (progressContainer.isCountModeCompleted) return "✓"
+                                                        if (progressContainer.isCountModeCompleted) return ""
                                                         if (progressContainer.countTotal > 0)
                                                             return progressContainer.countChecked + "/" + progressContainer.countTotal
                                                         return "0"
@@ -1227,6 +1257,16 @@ Item {
                                                 color: progressContainer.isCountModeCompleted ? Theme.googleTitle : "black"
                                                 Layout.minimumWidth: 20
                                                 horizontalAlignment: Text.AlignRight
+
+                                                // Completed play-count mode: a check icon in place of the text
+                                                UiIcon {
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    visible: progressContainer.isPlayCountMode && progressContainer.isCountModeCompleted
+                                                    name: "check"
+                                                    size: 12
+                                                    color: Theme.googleTitle
+                                                }
                                             }
                                         }
                                     }
@@ -1251,12 +1291,11 @@ Item {
                                         scale: 0
                                         
                                         // White check mark
-                                        Text {
+                                        UiIcon {
                                             anchors.centerIn: parent
-                                            text: "✓"
+                                            name: "check"
                                             color: Theme.bgCard
-                                            font.pixelSize: 18
-                                            font.bold: true
+                                            size: 18
                                         }
                                     }
                                 }

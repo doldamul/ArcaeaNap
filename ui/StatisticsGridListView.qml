@@ -722,22 +722,35 @@ Item {
                         visible: cutStr !== ""
                         radius: 10
                         color: Theme.bgButton
-                        implicitWidth: listB50CutLabel.implicitWidth + 16
+                        implicitWidth: listB50CutRow.implicitWidth + 16
                         implicitHeight: listTierStatsText.implicitHeight + 4
                         Layout.leftMargin: 8
                         Layout.fillWidth: false
                         Layout.minimumWidth: visible ? implicitWidth : 0
                         Layout.alignment: Qt.AlignVCenter
 
-                        Text {
-                            id: listB50CutLabel
-                            objectName: "listB50CutText"
+                        Row {
+                            id: listB50CutRow
                             anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -0.5
-                            text: listB50CutPill.cutStr
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
-                            color: Theme.textSecondary
+                            spacing: 3
+
+                            UiIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "flag"
+                                size: 11
+                                color: Theme.textSecondary
+                            }
+
+                            Text {
+                                id: listB50CutLabel
+                                objectName: "listB50CutText"
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: -0.5
+                                text: listB50CutPill.cutStr
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                            }
                         }
                     }
 

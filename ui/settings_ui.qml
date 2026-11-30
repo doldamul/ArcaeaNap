@@ -268,11 +268,21 @@ Window {
             anchors.margins: 20
             spacing: 12
             
-            Text {
-                text: "⚠️ Migration Failed"
-                font.bold: true
-                font.pixelSize: 16
-                color: Theme.statusOff
+            Row {
+                spacing: 6
+                UiIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "warning"
+                    size: 16
+                    color: Theme.statusOff
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Migration Failed"
+                    font.bold: true
+                    font.pixelSize: 16
+                    color: Theme.statusOff
+                }
             }
             
             Text {
@@ -319,11 +329,21 @@ Window {
             anchors.margins: 20
             spacing: 12
 
-            Text {
-                text: "⚠ Concurrent Write Risk Detected"
-                font.bold: true
-                font.pixelSize: 16
-                color: Theme.browserBtnBg
+            Row {
+                spacing: 6
+                UiIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "warning"
+                    size: 16
+                    color: Theme.browserBtnBg
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Concurrent Write Risk Detected"
+                    font.bold: true
+                    font.pixelSize: 16
+                    color: Theme.browserBtnBg
+                }
             }
 
             Text {
@@ -408,18 +428,20 @@ Window {
                 }
 
                 Basic.Button {
-                    text: "✕"
                     hoverEnabled: true
                     onClicked: cachePathModeDialog.close()
                     background: Rectangle {
                         color: parent.hovered ? Theme.hoverOverlay : "transparent"
                         radius: 12
                     }
-                    contentItem: Text {
-                        text: parent.text
-                        color: parent.enabled ? Theme.textPrimary : Theme.textDisabled
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    contentItem: Item {
+                        implicitWidth: 14; implicitHeight: 14
+                        UiIcon {
+                            anchors.centerIn: parent
+                            name: "close"
+                            size: 14
+                            color: parent.parent.enabled ? Theme.textPrimary : Theme.textDisabled
+                        }
                     }
                 }
             }
@@ -1079,10 +1101,9 @@ Window {
                                     
                                     // Change sheet icon button
                                     Basic.Button {
-                                        text: "🔄"
                                         onClicked: if (settingsHandler) settingsHandler.bindSheet()
                                         background: Rectangle { color: Theme.bgInput; radius: 4; border.color: Theme.borderCard }
-                                        contentItem: Text { text: "🔄"; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                        contentItem: Item { UiIcon { anchors.centerIn: parent; name: "refresh"; size: 14; color: Theme.textPrimary } }
                                         implicitWidth: 30; implicitHeight: 26
                                     }
                                 }
@@ -1429,9 +1450,9 @@ Window {
                                     color: Theme.textPrimary 
                                 }
                                 
-                                Text {
-                                    text: "ⓘ"
-                                    font.pixelSize: 14
+                                UiIcon {
+                                    name: "info"
+                                    size: 14
                                     color: helpMouse.containsMouse ? Theme.accent : Theme.textLight
                                     
                                     MouseArea {
@@ -1572,16 +1593,22 @@ Window {
                             
                             // Open folder button
                             Basic.Button {
-                                text: "📂"
                                 background: Rectangle { color: Theme.bgButton; radius: 8 }
+                                contentItem: Item {
+                                    implicitWidth: 16; implicitHeight: 16
+                                    UiIcon { anchors.centerIn: parent; name: "folder_open"; size: 16; color: Theme.textPrimary }
+                                }
                                 onClicked: if (settingsHandler) settingsHandler.openCacheFolder()
                                 Basic.ToolTip { text: "Open folder"; visible: parent.hovered }
                             }
                             
                             // Change folder button
                             Basic.Button {
-                                text: "📁"
                                 background: Rectangle { color: Theme.bgButton; radius: 8 }
+                                contentItem: Item {
+                                    implicitWidth: 16; implicitHeight: 16
+                                    UiIcon { anchors.centerIn: parent; name: "folder_pen"; size: 16; color: Theme.textPrimary }
+                                }
                                 onClicked: folderDialog.open()
                                 Basic.ToolTip { text: "Change folder"; visible: parent.hovered }
                             }
@@ -1937,14 +1964,11 @@ Window {
                                             border.width: 1
                                             Layout.alignment: Qt.AlignVCenter
 
-                                            Text {
-                                                text: "-"
-                                                color: removeMouse.containsMouse ? "#ffffff" : Theme.statusOff
-                                                font.pixelSize: 13
-                                                font.bold: true
+                                            UiIcon {
                                                 anchors.centerIn: parent
-                                                verticalAlignment: Text.AlignVCenter
-                                                horizontalAlignment: Text.AlignHCenter
+                                                name: "minus"
+                                                size: 12
+                                                color: removeMouse.containsMouse ? "#ffffff" : Theme.statusOff
                                             }
 
                                             MouseArea {
@@ -1982,14 +2006,11 @@ Window {
                                             color: addMouse.containsMouse ? Qt.darker(Theme.accent, 1.1) : Theme.accent
                                             Layout.alignment: Qt.AlignVCenter
 
-                                            Text {
-                                                text: "+"
-                                                color: "#ffffff"
-                                                font.pixelSize: 13
-                                                font.bold: true
+                                            UiIcon {
                                                 anchors.centerIn: parent
-                                                verticalAlignment: Text.AlignVCenter
-                                                horizontalAlignment: Text.AlignHCenter
+                                                name: "plus"
+                                                size: 12
+                                                color: "#ffffff"
                                             }
                                         }
 
@@ -2086,9 +2107,9 @@ Window {
                                         anchors.rightMargin: 8
                                         spacing: 6
 
-                                        Text {
-                                            text: "🔍"
-                                            font.pixelSize: 11
+                                        UiIcon {
+                                            name: "search"
+                                            size: 11
                                             color: Theme.textMuted
                                         }
 
@@ -2112,9 +2133,9 @@ Window {
                                             }
                                         }
 
-                                        Text {
-                                            text: "✕"
-                                            font.pixelSize: 12
+                                        UiIcon {
+                                            name: "close"
+                                            size: 12
                                             color: Theme.textMuted
                                             visible: Boolean(dropdownSearchField.text)
                                             MouseArea {
@@ -2247,12 +2268,11 @@ Window {
                                 color: Theme.shadowNormal
                                 visible: profileImageRect.hoverActive
                                 
-                                Text {
+                                UiIcon {
                                     anchors.centerIn: parent
-                                    text: "🖼️"
-                                    color: Theme.bgCard
-                                    font.pixelSize: 24
-                                    horizontalAlignment: Text.AlignHCenter
+                                    name: "image"
+                                    color: Theme.overlayText
+                                    size: 24
                                 }
                             }
 
@@ -2270,10 +2290,10 @@ Window {
                                 visible: profileImageRect.hoverActive && profileImageSettings.visible
                                 z: 200
 
-                                Text {
+                                UiIcon {
                                     anchors.centerIn: parent
-                                    text: "✕"
-                                    font.pixelSize: 12
+                                    name: "close"
+                                    size: 12
                                     color: Theme.textSecondary
                                 }
 
