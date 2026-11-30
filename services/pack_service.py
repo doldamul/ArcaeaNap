@@ -278,7 +278,7 @@ class PackService:
             return f"v{v}" if v else "-"
         elif mode == "score":
             avg = pack.get('avg_score', 0)
-            return f"{avg:,}" if avg > 0 else "-"
+            return f"Avg {avg:,}" if avg > 0 else "-"
         elif mode == "potential":
             pot = pack.get('top_potential', {}).get('value', 0.0)
             return f"{pot:.4f}" if pot > 0 else "-"
@@ -1892,15 +1892,9 @@ class PackService:
         val_str = ""
         is_max = False
 
-        if mode == "score":
-            rec = pack.get('top_score')
-            if rec and (rec.get('score', 0) > 0 or rec.get('value', 0) > 0):
-                s = rec.get('score', 0) or rec.get('value', 0)
-                val_str = f"{s:,}"
-                is_max = bool(rec.get('is_max', False))
-            else:
-                rec = None
-        elif mode == "potential":
+        # score(평균 점수)·total_play_count·this_year_play_count·length는 팩 단위 집계값이므로
+        # 대표곡(has_song=False) 없이 format_pack_display_value(pack, mode)를 그대로 사용한다.
+        if mode == "potential":
             rec = pack.get('top_potential')
             if rec and (rec.get('potential', 0.0) > 0 or rec.get('value', 0.0) > 0):
                 pot = rec.get('potential', 0.0) or rec.get('value', 0.0)
