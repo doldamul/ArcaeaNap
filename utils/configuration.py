@@ -49,7 +49,7 @@ _config_default = {
     },
     'sheet': {
         'last_synced': 0,
-        'titlebar_link_target': 'main',  # 'main' | 'dashboard' | 'score' | 'cc_table' | 'tools'
+        'titlebar_link_target': 'main',  # 'main' | 'ptt_analysis' | 'statistics' | 'score' | 'cc_table' | 'tools'
         'show_titlebar_shortcut': True,
         'show_song_header_shortcut': True,
     },
@@ -135,11 +135,15 @@ def _validate_pack_classification_mode(v: str) -> str:
         raise ValueError("pack_classification_mode must be 'strict' or 'conceptual'")
     return value
 
-TITLEBAR_LINK_TARGETS = ('main', 'dashboard', 'score', 'cc_table', 'tools')
+TITLEBAR_LINK_TARGETS = ('main', 'ptt_analysis', 'statistics', 'score', 'cc_table', 'tools')
+_LEGACY_TITLEBAR_LINK_TARGET_MAP = {
+    'dashboard': 'ptt_analysis',
+}
 
 
 def _validate_titlebar_link_target(v: str) -> str:
     value = str(v).strip().lower()
+    value = _LEGACY_TITLEBAR_LINK_TARGET_MAP.get(value, value)
     if value not in TITLEBAR_LINK_TARGETS:
         raise ValueError(f"titlebar_link_target must be one of {TITLEBAR_LINK_TARGETS}")
     return value
@@ -438,7 +442,16 @@ class Configuration:
                     converter = _converters.get(section, {}).get(key)
                     if converter:
                         try:
-                            converter(raw_value)
+                            converted = converter(raw_value)
+                            if (
+                                section == 'sheet'
+                                and key == 'titlebar_link_target'
+                                and isinstance(converted, str)
+                                and converted != raw_value
+                            ):
+                                self._config.set(section, key, converted)
+                                print(f"[Config] Migrated [{section}] {key}: {raw_value} -> {converted}")
+                                modified = True
                         except Exception:
                             self._config.set(section, key, str(default_value))
                             print(f"[Config] Restored invalid value: [{section}] {key} = {default_value} (was: {raw_value})")

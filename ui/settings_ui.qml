@@ -1212,9 +1212,14 @@ Window {
                                 onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("main")
                             }
                             ThemedRadioButton {
-                                text: "Dashboard"
-                                checked: titlebarLinkTargetGroup.currentTarget === "dashboard"
-                                onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("dashboard")
+                                text: "PTT Analysis"
+                                checked: titlebarLinkTargetGroup.currentTarget === "ptt_analysis"
+                                onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("ptt_analysis")
+                            }
+                            ThemedRadioButton {
+                                text: "Statistics"
+                                checked: titlebarLinkTargetGroup.currentTarget === "statistics"
+                                onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("statistics")
                             }
                             ThemedRadioButton {
                                 text: "Score"

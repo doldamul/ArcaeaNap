@@ -400,6 +400,43 @@ def _build_picker_html(access_token, key, app, callback_port):
 </body></html>"""
 
 
+def _is_checkbox_value(val) -> bool:
+    if isinstance(val, bool):
+        return True
+    return str(val or '').strip().upper() in ('TRUE', 'FALSE')
+
+
+def _detect_clear_status_column(all_values, score_col):
+    """Detect the Clear/Lost checkbox column in the Score Input tab.
+
+    Returns (col_index, mode) where mode is:
+      - 'lost': legacy Consultant Sheet (< v9.1.0) with explicit 'L' header
+      - 'clear': Consultant Sheet v9.1.0+ with empty/'C'/'Clear' header at score_col + 1,
+                 checkbox values at score_col + 1, and 'Clear'/'Lost' formula labels at score_col + 2
+      - None: no supported status column found
+    """
+    if len(all_values) < 4:
+        return None, None
+
+    header = all_values[3]
+    for idx in range(score_col + 1, len(header)):
+        if str(header[idx]).strip() == 'L':
+            return idx, 'lost'
+
+    clear_col = score_col + 1
+    label_col = score_col + 2
+    clear_header = str(header[clear_col]).strip().upper() if clear_col < len(header) else ''
+    if clear_header in ('', 'C', 'CLEAR'):
+        sample_rows = all_values[4:24]
+        for row in sample_rows:
+            if len(row) <= label_col:
+                continue
+            if _is_checkbox_value(row[clear_col]) and str(row[label_col]).strip().upper() in ('CLEAR', 'LOST'):
+                return clear_col, 'clear'
+
+    return None, None
+
+
 def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=None):
     """
     Send best scores from local DB to the bound Google Sheet's score input tab.
@@ -432,7 +469,9 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
     # Find score input tab
     score_tab = None
     for ws in sheet.worksheets():
-        title_lower = ws.title.lower()
+        title_lower = ws.title.lower().strip()
+        if title_lower.startswith('_'):
+            continue
         if '점수 입력' in title_lower or 'score input' in title_lower:
             score_tab = ws
             break
@@ -474,17 +513,11 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
             f"score={'yes' if score_col is not None else 'no'}"
         )
     
-    lost_col = None
-    for idx in range(score_col + 1, len(header)):
-        cell_str = str(header[idx]).strip()
-        if cell_str == 'L':
-            lost_col = idx
-            break
-
-    if lost_col is not None:
-        log(f"Columns: title={title_col}, diff={diff_col}, score={score_col}, lost={lost_col}")
+    status_col, status_mode = _detect_clear_status_column(all_values, score_col)
+    if status_col is not None:
+        log(f"Columns: title={title_col}, diff={diff_col}, score={score_col}, {status_mode}={status_col}")
     else:
-        log(f"Columns: title={title_col}, diff={diff_col}, score={score_col} (Lost 'L' column not found, sending scores only)")
+        log(f"Columns: title={title_col}, diff={diff_col}, score={score_col} (Clear/Lost column not found, sending scores only)")
     
     # Load local data
     songs_data = get_all_songs_with_charts()
@@ -566,15 +599,18 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
         score_val = score_data['score']
         score_col_letter = _col_index_to_letter(score_col)
 
-        if lost_col is not None:
-            is_lost = bool(score_data.get('clear_type') == ClearType.TRACK_LOST.value)
-            lost_col_letter = _col_index_to_letter(lost_col)
-            if lost_col == score_col + 1:
-                # Adjacent: combine score and lost into a single range
-                cell_ref = f"{score_col_letter}{row_idx}:{lost_col_letter}{row_idx}"
+        if status_col is not None:
+            if status_mode == 'clear':
+                status_val = bool(score_data.get('clear_type') != ClearType.TRACK_LOST.value)
+            else:
+                status_val = bool(score_data.get('clear_type') == ClearType.TRACK_LOST.value)
+            status_col_letter = _col_index_to_letter(status_col)
+            if status_col == score_col + 1:
+                # Adjacent: combine score and status into a single range
+                cell_ref = f"{score_col_letter}{row_idx}:{status_col_letter}{row_idx}"
                 batch_updates.append({
                     'range': cell_ref,
-                    'values': [[score_val, is_lost]]
+                    'values': [[score_val, status_val]]
                 })
             else:
                 # Non-adjacent: separate updates
@@ -583,8 +619,8 @@ def send_scores_to_sheet(sheet_id=None, log_callback=None, cancellation_context=
                     'values': [[score_val]]
                 })
                 batch_updates.append({
-                    'range': f"{lost_col_letter}{row_idx}",
-                    'values': [[is_lost]]
+                    'range': f"{status_col_letter}{row_idx}",
+                    'values': [[status_val]]
                 })
         else:
             cell_ref = f"{score_col_letter}{row_idx}"
@@ -622,11 +658,23 @@ def _tab_rules(target_type):
 
     return {
         'main': ['메인 [main]', has_any('메인', 'main')],
-        'dashboard': ['대시보드 [dashboard]', has_any('대시보드', 'dashboard')],
+        'ptt_analysis': [
+            '포텐셜 분석 [ptt analysis]',
+            has_any('포텐셜 분석', 'ptt analysis'),
+            has_any('대시보드', 'dashboard'),
+        ],
+        'statistics': [
+            '통계 [statistics]',
+            has_any('통계', 'statistics'),
+            has_any('대시보드', 'dashboard'),
+        ],
         'score': [
             '내 점수 [score] (m)',
             lambda t: ('내 점수' in t and '(m)' in t) or ('score' in t and 'm' in t),
-            has_any('내 점수', 'score'),
+            lambda t: (
+                any(n in t for n in ('내 점수', 'score'))
+                and not any(x in t for x in ('입력', 'input'))
+            ),
         ],
         'cc_table': ['상수표 [cc table]', has_any('상수표', 'cc table', 'constant')],
         'tools': ['계산기 [tools]', has_any('계산기', 'tools', 'calculator')],
@@ -635,11 +683,17 @@ def _tab_rules(target_type):
 
 
 def find_worksheet(sheet, target_type):
-    """Find the worksheet for target_type using up to 3 fallback tiers. None if not found."""
+    """Find the worksheet for target_type using up to 3 fallback tiers. None if not found.
+
+    Internal/hidden worksheets whose titles start with '_' are ignored.
+    """
     tiers = _tab_rules(target_type)
     if not tiers:
         return None
-    worksheets = list(sheet.worksheets())
+    worksheets = [
+        ws for ws in sheet.worksheets()
+        if not str(ws.title).strip().startswith('_')
+    ]
     for tier in tiers:
         for ws in worksheets:
             title = str(ws.title).strip().lower()
@@ -970,19 +1024,8 @@ def get_sheet_version_info(sheet_id=None, cancellation_context=None):
         gc = gspread.authorize(creds)
         sheet = gc.open_by_key(sheet_id)
         
-        # Find Main tab - look for English/Korean/Japanese variations
-        main_tab = None
-        target_names = ['main', '메인', '메인 [main]', 'main [메인]']
-        
-        for ws in sheet.worksheets():
-            ws_title = ws.title.lower().strip()
-            # Check exact match or partial match for target names
-            if any(t in ws_title for t in target_names):
-                main_tab = ws
-                break
-        
+        main_tab = find_worksheet(sheet, 'main')
         if not main_tab:
-            # Fallback: try first tab if named roughly right, or just first tab? No, risky.
             return {'sheet_ver': '?', 'arcaea_ver': '?'}
             
         # Read a reasonable chunk of data (e.g., A1:Z50) to find the labels

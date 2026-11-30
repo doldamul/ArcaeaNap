@@ -1,5 +1,11 @@
 """Settings 탭 핸들러: 설정 관리, 계정 연동, 시트 관리, Song DB 업데이트, 프로필."""
-from utils.configuration import config, resolve_cache_path, GRID_CARD_WIDTH_MIN, GRID_CARD_WIDTH_MAX
+from utils.configuration import (
+    config,
+    resolve_cache_path,
+    GRID_CARD_WIDTH_MIN,
+    GRID_CARD_WIDTH_MAX,
+    TITLEBAR_LINK_TARGETS,
+)
 import os
 import threading
 import webbrowser
@@ -733,7 +739,7 @@ class SettingsHandler(QObject):
     @pyqtSlot(str)
     def setConsultantSheetTarget(self, target: str):
         normalized = str(target or '').strip().lower()
-        if normalized not in ('main', 'dashboard', 'score', 'cc_table', 'tools'):
+        if normalized not in TITLEBAR_LINK_TARGETS:
             return
         if normalized == config['sheet']['titlebar_link_target']:
             return

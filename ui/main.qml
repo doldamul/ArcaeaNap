@@ -305,8 +305,12 @@ ApplicationWindow {
             property bool showShortcut: settingsHandler ? settingsHandler.getShowTitlebarShortcut() : true
             property string targetKey: "main"
             readonly property string targetDisplayName: ({
-                "main": "Main", "dashboard": "Dashboard", "score": "Score",
-                "cc_table": "CC Table", "tools": "Tools"
+                "main": "Main",
+                "ptt_analysis": "PTT Analysis",
+                "statistics": "Statistics",
+                "score": "Score",
+                "cc_table": "CC Table",
+                "tools": "Tools"
             })[targetKey] || "Main"
 
             function refresh() {
