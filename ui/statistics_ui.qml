@@ -1002,13 +1002,51 @@ Item {
                                 }
                             }
                             
-                            // Controls Row: Mode Switcher + Integrated Sort
+                            // Controls Row: View Style Toggle + Mode Switcher + Heart + Integrated Sort
                             RowLayout {
                                 id: listControlsRow
                                 objectName: "listControlsRow"
                                 Layout.fillWidth: true
                                 spacing: 0
                                 
+                                // Shared List / Grid view toggle
+                                Rectangle {
+                                    id: viewStyleToggle
+                                    objectName: "viewStyleToggle"
+                                    Layout.preferredWidth: 32
+                                    Layout.preferredHeight: 32
+                                    radius: 6
+                                    enabled: Boolean(statisticsHandler && statisticsHandler.isGridAvailable)
+                                    opacity: enabled ? 1.0 : 0.4
+                                    color: viewStyleMouse.containsMouse ? Theme.bgHover : Theme.bgButton
+                                    border.width: 0
+
+                                    UiIcon {
+                                        anchors.centerIn: parent
+                                        name: statsRoot.isGridMode ? "layout_grid" : "list"
+                                        size: statsRoot.isGridMode ? 13 : 15
+                                        color: viewStyleMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                    }
+
+                                    MouseArea {
+                                        id: viewStyleMouse
+                                        objectName: "viewStyleMouse"
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: {
+                                            if (!statisticsHandler) return
+                                            if (statsRoot.isGridMode) {
+                                                statisticsHandler.setViewStyle("list")
+                                            } else {
+                                                statisticsHandler.setViewStyle("grid")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
                                 // Pack / Song / Chart Mode Switcher
                                 Rectangle {
                                     objectName: "displayModeSwitcher"
@@ -1087,44 +1125,6 @@ Item {
                                                 hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: if (statisticsHandler) statisticsHandler.setDisplayMode("chart")
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                // Shared List / Grid view toggle
-                                Rectangle {
-                                    id: viewStyleToggle
-                                    objectName: "viewStyleToggle"
-                                    Layout.preferredWidth: 32
-                                    Layout.preferredHeight: 32
-                                    radius: 6
-                                    enabled: Boolean(statisticsHandler && statisticsHandler.isGridAvailable)
-                                    opacity: enabled ? 1.0 : 0.4
-                                    color: viewStyleMouse.containsMouse ? Theme.bgHover : Theme.bgButton
-                                    border.width: 0
-
-                                    UiIcon {
-                                        anchors.centerIn: parent
-                                        name: statsRoot.isGridMode ? "layout_grid" : "list"
-                                        size: statsRoot.isGridMode ? 13 : 15
-                                        color: viewStyleMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
-                                    }
-
-                                    MouseArea {
-                                        id: viewStyleMouse
-                                        objectName: "viewStyleMouse"
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: {
-                                            if (!statisticsHandler) return
-                                            if (statsRoot.isGridMode) {
-                                                statisticsHandler.setViewStyle("list")
-                                            } else {
-                                                statisticsHandler.setViewStyle("grid")
                                             }
                                         }
                                     }
