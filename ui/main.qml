@@ -55,7 +55,7 @@ ApplicationWindow {
         if (typeof embeddedBaseUiFontFamily === "string" && embeddedBaseUiFontFamily.length > 0) {
             return embeddedBaseUiFontFamily
         }
-        return "Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+        return "Segoe UI"
     }
     readonly property string titleFontFamily: {
         if (typeof embeddedTitleFontFamily === "string" && embeddedTitleFontFamily.length > 0) {

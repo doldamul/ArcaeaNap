@@ -1455,7 +1455,7 @@ Item {
                                         return "<span style='color:" + Theme.textSecondary + ";'>" + content + "</span>"
                                     }
                                 }
-                                font.family: "Consolas, monospace"
+                                font.family: (typeof embeddedMonoFontFamily === "string" && embeddedMonoFontFamily.length > 0) ? embeddedMonoFontFamily : "Consolas"
                                 font.pixelSize: 11
                                 wrapMode: Text.Wrap
                             }

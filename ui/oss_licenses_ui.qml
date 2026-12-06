@@ -98,7 +98,7 @@ Window {
                             width: licenseScroll.availableWidth
                             text: ossWindow.selectedItem ? (ossWindow.selectedItem.license_text || "") : ""
                             wrapMode: Text.Wrap
-                            font.family: "Consolas, Courier New, monospace"
+                            font.family: (typeof embeddedMonoFontFamily === "string" && embeddedMonoFontFamily.length > 0) ? embeddedMonoFontFamily : "Consolas"
                             font.pixelSize: 15
                             lineHeightMode: Text.FixedHeight
                             lineHeight: 21
