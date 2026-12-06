@@ -45,6 +45,8 @@ ArcaeaNap is a fast and convenient Arcaea play record viewer. It saves Arcaea On
      ```
 
      The app uses an ad-hoc signature, so an unidentified-developer warning may still appear on the first launch.
+
+     > **macOS Update & Keychain Notice:** Because macOS builds are ad-hoc signed, macOS treats each updated version as a new binary for Keychain ownership. After updating ArcaeaNap, you will need to **log in again** to Arcaea Online and Google. Previous versions' `ArcaeaNap` Keychain entries cannot be removed automatically by the updated app, so if you want to clean up old entries, open the **Keychain Access** app and delete the older `ArcaeaNap` items manually.
 3. Log in with your Google account and generate the song information database.
 4. Download the browser for data analysis from the Settings.
 5. In Settings, log in to Arcaea Online and ensure your subscription is active.
