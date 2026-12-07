@@ -78,7 +78,7 @@ Popup {
         // Header
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "Filters"; font.pixelSize: 20; font.bold: true; color: Theme.textPrimary }
+            Text { text: qsTr("Filters"); font.pixelSize: 20; font.bold: true; color: Theme.textPrimary }
             Item { Layout.fillWidth: true }
             UiIcon { 
                 name: "rotate_ccw"
@@ -147,7 +147,7 @@ Popup {
                     spacing: 10
                     Layout.fillWidth: true
                     
-                    Text { text: "Difficulties"; font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Difficulties"); font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
                     
                     RowLayout {
                         spacing: 20
@@ -224,7 +224,7 @@ Popup {
                     RowLayout {
                         width: parent.width
                         
-                        Text { text: rangeSlider.bpMode ? "BP Range" : "Level Range"; font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
+                        Text { text: rangeSlider.bpMode ? qsTr("BP Range") : qsTr("Level Range"); font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
                         
                         Item { Layout.fillWidth: true }
                         
@@ -244,7 +244,7 @@ Popup {
                                     anchors.verticalCenter: parent.verticalCenter
                                     
                                     Text {
-                                        text: "Level"
+                                        text: qsTr("Level")
                                         font.pixelSize: 13
                                         font.bold: !rangeSlider.bpMode
                                         color: !rangeSlider.bpMode ? Theme.accent : Theme.textMuted
@@ -740,7 +740,7 @@ Popup {
                     spacing: 10
                     Layout.fillWidth: true
                     
-                    Text { text: "Score Range"; font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Score Range"); font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
                     
                     // Score Range Slider
                     Item {
@@ -1016,7 +1016,7 @@ Popup {
                     spacing: 10
                     Layout.fillWidth: true
                     
-                    Text { text: "Clear Range"; font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Clear Range"); font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
                     
                     Item {
                         id: clearRangeSlider
@@ -1025,12 +1025,12 @@ Popup {
                         
                         // Display order: Track Lost -> Easy Clear -> Track Complete -> Hard Clear -> Full Recall -> Pure Memory
                         property var clearTypeItems: [
-                            { id: 0, label: "Track Lost", color: Theme.clearLost },
-                            { id: 4, label: "Easy Clear", color: Theme.clearEasy },
-                            { id: 1, label: "Track Complete", color: Theme.clearComplete },
-                            { id: 5, label: "Hard Clear", color: Theme.clearHard },
-                            { id: 2, label: "Full Recall", color: Theme.clearFullRecall },
-                            { id: 3, label: "Pure Memory", color: Theme.clearPureMemory }
+                            { id: 0, label: qsTr("Track Lost"), handleLabel: qsTr("Track\nLost"), color: Theme.clearLost },
+                            { id: 4, label: qsTr("Easy Clear"), color: Theme.clearEasy },
+                            { id: 1, label: qsTr("Track Complete"), color: Theme.clearComplete },
+                            { id: 5, label: qsTr("Hard Clear"), color: Theme.clearHard },
+                            { id: 2, label: qsTr("Full Recall"), color: Theme.clearFullRecall },
+                            { id: 3, label: qsTr("Pure Memory"), handleLabel: qsTr("Pure\nMemory"), color: Theme.clearPureMemory }
                         ]
                         
                         property int handleAIndex: 0
@@ -1044,10 +1044,9 @@ Popup {
                         }
                         
                         function getHandleLabel(idx) {
-                            var label = getDisplayLabel(idx)
-                            if (label === "Track Lost") return "Track\nLost"
-                            if (label === "Pure Memory") return "Pure\nMemory"
-                            return label
+                            if (idx >= 0 && idx < clearTypeItems.length && clearTypeItems[idx].handleLabel)
+                                return clearTypeItems[idx].handleLabel
+                            return getDisplayLabel(idx)
                         }
                         
                         function colorToRgb(value) {
@@ -1323,7 +1322,7 @@ Popup {
                     spacing: 10
                     Layout.fillWidth: true
                     
-                    Text { text: "Consultant Sheet Flags"; font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Consultant Sheet Flags"); font.pixelSize: 14; font.bold: true; color: Theme.textPrimary }
                     
                     // Flag filter helper component
                     // (Moved to root)
@@ -1336,7 +1335,7 @@ Popup {
                         FlagSegmentedControl {
                             id: ignoreFlagSegment
                             flag: "trap"
-                            flagName: "trap"
+                            flagName: qsTr("trap")
                             selectedIndex: 1  // Default: Show
                             onIndexChanged: filterPopup.updateFlagFilter()
                         }
@@ -1344,7 +1343,7 @@ Popup {
                         FlagSegmentedControl {
                             id: skillFlagSegment
                             flag: "individual"
-                            flagName: "individual"
+                            flagName: qsTr("individual")
                             selectedIndex: 1  // Default: Show
                             onIndexChanged: filterPopup.updateFlagFilter()
                         }
@@ -1352,7 +1351,7 @@ Popup {
                         FlagSegmentedControl {
                             id: hardBpmFlagSegment
                             flag: "hard_bpm"
-                            flagName: "hard speed"
+                            flagName: qsTr("hard speed")
                             selectedIndex: 1  // Default: Show
                             onIndexChanged: filterPopup.updateFlagFilter()
                         }
@@ -1382,7 +1381,7 @@ Popup {
                         }
 
                         Text {
-                            text: "Manage Excluded Packs in Settings"
+                            text: qsTr("Manage Excluded Packs in Settings")
                             font.pixelSize: 12
                             font.bold: true
                             color: manageExcludedMouse.containsMouse ? Theme.accent : Theme.textPrimary

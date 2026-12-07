@@ -29,6 +29,23 @@ from utils.configuration import config
 from services.grid_service import make_title_sort_key
 from services.pack_service import PackService
 
+from PyQt6.QtCore import QCoreApplication
+
+from utils.app_language import fill_args
+
+def _month_abbr(month: int) -> str:
+    """Translated month abbreviation (lupdate needs literal source texts, hence the explicit calls)."""
+    names = (
+        QCoreApplication.translate("Months", "Jan"), QCoreApplication.translate("Months", "Feb"),
+        QCoreApplication.translate("Months", "Mar"), QCoreApplication.translate("Months", "Apr"),
+        QCoreApplication.translate("Months", "May"), QCoreApplication.translate("Months", "Jun"),
+        QCoreApplication.translate("Months", "Jul"), QCoreApplication.translate("Months", "Aug"),
+        QCoreApplication.translate("Months", "Sep"), QCoreApplication.translate("Months", "Oct"),
+        QCoreApplication.translate("Months", "Nov"), QCoreApplication.translate("Months", "Dec"),
+    )
+    return names[month - 1]
+
+
 
 @dataclass
 class FilterParams:
@@ -1985,17 +2002,17 @@ class StatisticsService:
         elif sort_mode == "total_play_count":
             count = item.get('totalPlayCount', 0)
             if count <= 0:
-                return "Never played"
-            return f"{count} plays"
+                return QCoreApplication.translate("StatisticsService", "Never played")
+            return fill_args(QCoreApplication.translate("StatisticsService", "%1 plays"), count)
         elif sort_mode == "this_year_play_count":
             count = item.get('thisYearPlayCount', 0)
             if count <= 0:
-                return "Never played"
-            return f"{count} plays"
+                return QCoreApplication.translate("StatisticsService", "Never played")
+            return fill_args(QCoreApplication.translate("StatisticsService", "%1 plays"), count)
         elif sort_mode == "recent_played":
             ts = item.get('timePlayed', 0)
             if not ts or ts <= 0:
-                return "Never played"
+                return QCoreApplication.translate("StatisticsService", "Never played")
             return self._format_time(ts)
         elif sort_mode == "level":
             if is_chart_mode:
@@ -2061,14 +2078,14 @@ class StatisticsService:
         days_diff = (now_date - play_date).days
 
         if days_diff == 0:
-            return f"Today {dt.strftime('%H:%M')}"
+            return fill_args(QCoreApplication.translate("StatisticsService", "Today %1"), dt.strftime('%H:%M'))
         elif days_diff == 1:
-            return "Yesterday"
+            return QCoreApplication.translate("StatisticsService", "Yesterday")
         elif days_diff < 7:
-            return f"{days_diff} days ago"
+            return fill_args(QCoreApplication.translate("StatisticsService", "%1 days ago"), days_diff)
         else:
             if dt.year == now.year:
-                return dt.strftime("%b %d")
+                return fill_args(QCoreApplication.translate("StatisticsService", "%1 %2"), _month_abbr(dt.month), dt.strftime("%d"))
             return dt.strftime("%Y-%m-%d")
 
     def _format_full_datetime(self, timestamp) -> str:

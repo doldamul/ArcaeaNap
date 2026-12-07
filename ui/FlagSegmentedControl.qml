@@ -31,7 +31,7 @@ RowLayout {
     }
     
     Repeater {
-        model: ["Hide", "Show", "Only"]
+        model: [qsTr("Hide"), qsTr("Show"), qsTr("Only")]
         
         Rectangle {
             width: 50; height: 28

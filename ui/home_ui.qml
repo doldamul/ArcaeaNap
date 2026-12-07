@@ -12,8 +12,10 @@ Item {
 
     // Stats data fetched from backend
     property var difficultyStatsData: []
-    property string groupingCriteriaLabel: "Song"
-    property string aggregationScopeLabel: "All time"
+    property string groupingCriteriaKey: "song"
+    property string aggregationScopeKey: "all_time"
+    readonly property string groupingCriteriaLabel: groupingCriteriaKey === "chart" ? qsTr("Chart") : qsTr("Song")
+    readonly property string aggregationScopeLabel: aggregationScopeKey === "this_year" ? new Date().getFullYear().toString() : qsTr("All time")
     
     // Cache migration state - prevents image load errors during migration
     property bool isMigrating: false
@@ -91,11 +93,14 @@ Item {
             homeRoot.showPlayCountMostPlayed = settingsHandler ? settingsHandler.getShowPlayCountMostPlayed() : homeRoot.showPlayCountMostPlayed
         }
         function onMostPlayedOrderChanged() {
-            homeRoot.groupingCriteriaLabel = (settingsHandler && settingsHandler.getGroupingCriteria() === 'chart') ? 'Chart' : 'Song'
-            homeRoot.aggregationScopeLabel = (settingsHandler && settingsHandler.getMostPlayedScope() === 'this_year') ? new Date().getFullYear().toString() : 'All time'
+            homeRoot.groupingCriteriaKey = (settingsHandler && settingsHandler.getGroupingCriteria() === 'chart') ? 'chart' : 'song'
+            homeRoot.aggregationScopeKey = (settingsHandler && settingsHandler.getMostPlayedScope() === 'this_year') ? 'this_year' : 'all_time'
             updateTop10()
         }
         function onSongTitleLanguageChanged() {
+            updateTop10()
+        }
+        function onUiLanguageChanged() {
             updateTop10()
         }
     }
@@ -177,8 +182,8 @@ Item {
             homeRoot.profileDescriptionText = settingsHandler.getProfileDescription()
             homeRoot.showPlayCountTime = settingsHandler.getShowPlayCountTime()
             homeRoot.showPlayCountMostPlayed = settingsHandler.getShowPlayCountMostPlayed()
-            homeRoot.groupingCriteriaLabel = (settingsHandler.getGroupingCriteria() === 'chart') ? 'Chart' : 'Song'
-            homeRoot.aggregationScopeLabel = (settingsHandler.getMostPlayedScope() === 'this_year') ? new Date().getFullYear().toString() : 'All time'
+            homeRoot.groupingCriteriaKey = (settingsHandler.getGroupingCriteria() === 'chart') ? 'chart' : 'song'
+            homeRoot.aggregationScopeKey = (settingsHandler.getMostPlayedScope() === 'this_year') ? 'this_year' : 'all_time'
         }
         if (statsHandler) {
             if (homeRoot.appWindow && !homeRoot.appWindow.isMainRendered) {
@@ -275,7 +280,7 @@ Item {
                             spacing: 15
 
                             Text {
-                                text: "PLAYER PROFILE"
+                                text: qsTr("PLAYER PROFILE")
                                 color: Theme.textLight
                                 font.pixelSize: 12
                                 font.letterSpacing: 1.5
@@ -306,7 +311,7 @@ Item {
 
                             Text {
                                 text: profileData.connected && profileData.user_code
-                                      ? "ID: " + (profileData.formattedUserCode || "")
+                                      ? qsTr("ID: %1").arg(profileData.formattedUserCode || "")
                                       : ""
                                 color: Theme.textLight
                                 font.pixelSize: 16
@@ -332,7 +337,7 @@ Item {
                             } // Spacer
                             
                             Text {
-                                text: "POTENTIAL"
+                                text: qsTr("POTENTIAL")
                                 color: Theme.textLight
                                 font.pixelSize: 12
                                 font.letterSpacing: 1.5
@@ -436,7 +441,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             spacing: 5
                                             Text { 
-                                                text: "PLAY COUNT" 
+                                                text: qsTr("PLAY COUNT") 
                                                 color: Theme.textLight 
                                                 font.pixelSize: 10 
                                                 font.bold: true
@@ -520,7 +525,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             spacing: 5
                                             Text { 
-                                                text: "PLAY TIME" 
+                                                text: qsTr("PLAY TIME") 
                                                 color: Theme.textLight 
                                                 font.pixelSize: 10 
                                                 font.bold: true
@@ -528,7 +533,7 @@ Item {
                                             }
                                             Text { 
                                                 id: playTimeText
-                                                text: "0h 0m" 
+                                                text: qsTr("%1h %2m").arg(0).arg(0) 
                                                 color: Theme.textPrimary 
                                                 font.pixelSize: 20 
                                                 font.bold: true 
@@ -736,13 +741,13 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
-                            text: "Most Played"
+                            text: qsTr("Most Played")
                             color: Theme.textTitle
                             font.pixelSize: 22
                             font.bold: true
                         }
                         Text {
-                            text: "Top 10 - " + homeRoot.groupingCriteriaLabel + " • " + homeRoot.aggregationScopeLabel
+                            text: qsTr("Top 10 - %1 • %2").arg(homeRoot.groupingCriteriaLabel).arg(homeRoot.aggregationScopeLabel)
                             color: Theme.textLight
                             font.pixelSize: 14
                             Layout.alignment: Qt.AlignLeft
@@ -934,14 +939,14 @@ Item {
                                 visible: homeRoot.showPlayCountMostPlayed
 
                                 Text {
-                                    text: model.playCount
+                                    text: qsTr("%1", "playCountNumber").arg(model.playCount)
                                     color: playCountColor
                                     font.bold: true
                                     font.pixelSize: playCountFontSize
                                     anchors.right: parent.right 
                                 }
                                 Text {
-                                    text: "plays"
+                                    text: qsTr("plays", "playCountLabel")
                                     color: playsLabelColor
                                     font.pixelSize: 12
                                     anchors.right: parent.right
@@ -964,7 +969,7 @@ Item {
                             width: emptyOverlay.width - 40
 
                             Text {
-                                text: "No Most Played Data"
+                                text: qsTr("No Most Played Data")
                                 font.pixelSize: 22
                                 font.bold: true
                                 color: Theme.textLight
@@ -974,7 +979,7 @@ Item {
                                 wrapMode: Text.Wrap
                             }
                             Text {
-                                text: "Adjust Difficulty Filter or play some charts to see statistics here."
+                                text: qsTr("Adjust Difficulty Filter or play some charts to see statistics here.")
                                 font.pixelSize: 14
                                 color: Theme.textDimmed
                                 horizontalAlignment: Text.AlignHCenter

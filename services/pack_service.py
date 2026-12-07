@@ -18,6 +18,10 @@ from models.constants import (
     DIFFICULTY_ORDER,
 )
 
+from PyQt6.QtCore import QCoreApplication
+
+from utils.app_language import fill_args
+
 
 class PackService:
     """팩 분류, 통계 집계 및 정렬 서비스."""
@@ -245,22 +249,22 @@ class PackService:
     def format_timestamp(timestamp) -> str:
         """타임스탬프를 읽기 쉬운 문자열로 변환 (StatisticsService와 동일)."""
         if not timestamp or timestamp <= 0:
-            return "Never played"
+            return QCoreApplication.translate("PackService", "Never played")
         try:
             ts = float(timestamp)
             if ts > 100000000000:
                 ts = ts / 1000.0
             dt = datetime.fromtimestamp(ts)
         except Exception:
-            return "Never played"
+            return QCoreApplication.translate("PackService", "Never played")
         now = datetime.now()
         days_diff = (now.date() - dt.date()).days
         if days_diff == 0:
-            return f"Today {dt.strftime('%H:%M')}"
+            return fill_args(QCoreApplication.translate("PackService", "Today %1"), dt.strftime('%H:%M'))
         elif days_diff == 1:
-            return "Yesterday"
+            return QCoreApplication.translate("PackService", "Yesterday")
         elif days_diff < 7:
-            return f"{days_diff} days ago"
+            return fill_args(QCoreApplication.translate("PackService", "%1 days ago"), days_diff)
         else:
             return dt.strftime('%Y-%m-%d')
 
@@ -278,22 +282,22 @@ class PackService:
             return f"v{v}" if v else "-"
         elif mode == "score":
             avg = pack.get('avg_score', 0)
-            return f"Avg {avg:,}" if avg > 0 else "-"
+            return fill_args(QCoreApplication.translate("PackService", "Avg %1"), f"{avg:,}") if avg > 0 else "-"
         elif mode == "potential":
             pot = pack.get('top_potential', {}).get('value', 0.0)
             return f"{pot:.4f}" if pot > 0 else "-"
         elif mode == "max":
             mc = pack.get('max_count', 0)
             if mc > 0:
-                return f"{mc} MAX"
+                return fill_args(QCoreApplication.translate("PackService", "%1 MAX"), mc)
             s_below = pack.get('top_score_below_max', 0)
             return f"MAX-{s_below}" if s_below > 0 else "-"
         elif mode == "total_play_count":
             c = pack.get('total_plays', 0)
-            return f"{c} plays" if c > 0 else "Never played"
+            return fill_args(QCoreApplication.translate("PackService", "%1 plays"), c) if c > 0 else QCoreApplication.translate("PackService", "Never played")
         elif mode == "this_year_play_count":
             c = pack.get('this_year_total_plays', 0)
-            return f"{c} plays" if c > 0 else "Never played"
+            return fill_args(QCoreApplication.translate("PackService", "%1 plays"), c) if c > 0 else QCoreApplication.translate("PackService", "Never played")
         elif mode == "length":
             sec = int(pack.get('total_length', 0))
             if sec <= 0:
@@ -349,13 +353,13 @@ class PackService:
             return f"MAX-{loss}" if loss > 0 else "MAX"
         elif mode == "total_play_count":
             c = song.get('total_plays', 0)
-            return f"{c} plays" if c > 0 else "Never played"
+            return fill_args(QCoreApplication.translate("PackService", "%1 plays"), c) if c > 0 else QCoreApplication.translate("PackService", "Never played")
         elif mode == "this_year_play_count":
             c = song.get('this_year_plays', 0)
-            return f"{c} plays" if c > 0 else "Never played"
+            return fill_args(QCoreApplication.translate("PackService", "%1 plays"), c) if c > 0 else QCoreApplication.translate("PackService", "Never played")
         elif mode == "recent_played":
             t = song.get('recent_played', 0)
-            return cls.format_timestamp(t) if t > 0 else "Never played"
+            return cls.format_timestamp(t) if t > 0 else QCoreApplication.translate("PackService", "Never played")
         elif mode == "level":
             lvl = song.get('level', '')
             return str(lvl) if lvl else "?"
@@ -1367,11 +1371,11 @@ class PackService:
         # 플레이 시간 및 점유율 환산
         hours = pack_play_time_seconds // 3600
         mins = (pack_play_time_seconds % 3600) // 60
-        play_time_str = f"{hours}h {mins}m" if hours > 0 else f"{mins}m"
+        play_time_str = fill_args(QCoreApplication.translate("PackService", "%1h %2m"), hours, mins) if hours > 0 else fill_args(QCoreApplication.translate("PackService", "%1m"), mins)
 
         ty_hours = pack_this_year_play_time_seconds // 3600
         ty_mins = (pack_this_year_play_time_seconds % 3600) // 60
-        this_year_play_time_str = f"{ty_hours}h {ty_mins}m" if ty_hours > 0 else f"{ty_mins}m"
+        this_year_play_time_str = fill_args(QCoreApplication.translate("PackService", "%1h %2m"), ty_hours, ty_mins) if ty_hours > 0 else fill_args(QCoreApplication.translate("PackService", "%1m"), ty_mins)
 
         if global_this_year_play_time_seconds > 0:
             this_year_play_time_share = round(
@@ -1906,7 +1910,7 @@ class PackService:
             if rec and (rec.get('score', 0) > 0 or rec.get('value', 0) is not None or rec.get('song_id')):
                 mc = pack.get('max_count', 0)
                 if mc > 0:
-                    val_str = f"{mc} MAX"
+                    val_str = fill_args(QCoreApplication.translate("PackService", "%1 MAX"), mc)
                     is_max = True
                 else:
                     s_below = pack.get('top_score_below_max', 0)

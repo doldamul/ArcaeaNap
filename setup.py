@@ -16,6 +16,7 @@ from tools.build_config import (
     native_stage_dir,
     platform_key,
     playwright_browser_exclude_paths,
+    resource_include_files,
 )
 
 
@@ -67,7 +68,7 @@ def _qt_qml_include_files() -> list[tuple[str, str]]:
 
 
 include_files: list[tuple[str, str]] = [
-    (str(PROJECT_ROOT / "resources"), "resources"),
+    *resource_include_files(PROJECT_ROOT),
     (str(PROJECT_ROOT / "ui"), os.path.join("resources", "ui")),
 ]
 licenses_dir = PROJECT_ROOT / "licenses"

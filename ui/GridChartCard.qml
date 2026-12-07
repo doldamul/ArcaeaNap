@@ -68,9 +68,9 @@ Item {
     readonly property string flagTooltipTitle: {
         if (!hasAnyFlag) return ""
         var parts = []
-        if (hasIgnoreChart) parts.push("Trap")
-        if (hasSkillIssues) parts.push("Individual")
-        if (hasHardBpm) parts.push("Hard Speed Change")
+        if (hasIgnoreChart) parts.push(qsTr("Trap"))
+        if (hasSkillIssues) parts.push(qsTr("Individual"))
+        if (hasHardBpm) parts.push(qsTr("Hard Speed Change"))
         return parts.join(" · ")
     }
     property string barMode: (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridBarMode) ? String(statisticsHandler.gridBarMode) : "clear"
@@ -834,7 +834,7 @@ Item {
                             font.pixelSize: 12
                         }
                         Text {
-                            text: "Flagged in Consultant Sheet"
+                            text: qsTr("Flagged in Consultant Sheet")
                             color: Theme.textSecondary
                             font.pixelSize: 10
                         }

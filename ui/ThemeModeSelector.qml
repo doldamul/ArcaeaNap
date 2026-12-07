@@ -9,9 +9,9 @@ FocusScope {
     signal modeRequested(string requestedMode)
 
     readonly property var options: [
-        { mode: "system", label: "System" },
-        { mode: "light", label: "Light" },
-        { mode: "dark", label: "Dark" }
+        { mode: "system", label: qsTr("System") },
+        { mode: "light", label: qsTr("Light") },
+        { mode: "dark", label: qsTr("Dark") }
     ]
     readonly property int selectedIndex: indexForMode(mode)
     readonly property real segmentWidth: 88

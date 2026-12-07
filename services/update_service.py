@@ -9,7 +9,10 @@ import time
 
 import requests
 
+from PyQt6.QtCore import QCoreApplication
+
 from utils import app_build_info
+from utils.app_language import fill_args
 from utils.user_paths import get_user_data_dir
 
 GITHUB_OWNER = "doldamul"
@@ -70,14 +73,14 @@ class UpdateCheckResult:
 
 def humanize_error(exc: Exception, status: int | None = None) -> str:
     if status == 403:
-        return "GitHub rate limit reached. Please try again shortly."
+        return QCoreApplication.translate("UpdateService", "GitHub rate limit reached. Please try again shortly.")
     if status == 404:
-        return "Release not found. Make sure a public release is published."
+        return QCoreApplication.translate("UpdateService", "Release not found. Make sure a public release is published.")
     if isinstance(exc, requests.Timeout):
-        return "Update check timed out. Check your network and try again."
+        return QCoreApplication.translate("UpdateService", "Update check timed out. Check your network and try again.")
     if isinstance(exc, requests.ConnectionError):
-        return "Couldn't reach GitHub. Check your network connection."
-    return f"Error while checking for updates: {exc}"
+        return QCoreApplication.translate("UpdateService", "Couldn't reach GitHub. Check your network connection.")
+    return fill_args(QCoreApplication.translate("UpdateService", "Error while checking for updates: %1"), exc)
 
 
 def _parse_release(data: dict) -> LatestRelease:
@@ -170,10 +173,10 @@ def check_for_update(current_version: str | None = None) -> UpdateCheckResult:
     if compare_versions(current, latest.version) < 0:
         return UpdateCheckResult(
             "available", current, latest,
-            f"Version v{latest.version} is available.", latest.html_url)
+            fill_args(QCoreApplication.translate("UpdateService", "Version v%1 is available."), latest.version), latest.html_url)
     return UpdateCheckResult(
         "not-available", current, latest,
-        f"You're up to date (v{current}).", latest.html_url)
+        fill_args(QCoreApplication.translate("UpdateService", "You're up to date (v%1)."), current), latest.html_url)
 
 
 class DownloadCancelled(Exception):

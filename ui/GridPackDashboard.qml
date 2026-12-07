@@ -55,9 +55,9 @@ Rectangle {
     TextMetrics { id: songsNumMetrics; font.pixelSize: 12; font.weight: Font.ExtraBold; font.features: ({ "tnum": 1 }); text: root.songsCountStr }
     TextMetrics { id: chartsNumMetrics; font.pixelSize: 12; font.weight: Font.ExtraBold; font.features: ({ "tnum": 1 }); text: root.chartsCountStr }
     TextMetrics { id: playsNumMetrics; font.pixelSize: 12; font.weight: Font.ExtraBold; font.features: ({ "tnum": 1 }); text: root.playsCountStr }
-    TextMetrics { id: songsLblMetrics; font.pixelSize: 9; font.bold: true; font.letterSpacing: 0.4; text: "SONGS" }
-    TextMetrics { id: chartsLblMetrics; font.pixelSize: 9; font.bold: true; font.letterSpacing: 0.4; text: "CHARTS" }
-    TextMetrics { id: playsLblMetrics; font.pixelSize: 9; font.bold: true; font.letterSpacing: 0.4; text: "PLAYS" }
+    TextMetrics { id: songsLblMetrics; font.pixelSize: 9; font.bold: true; font.letterSpacing: 0.4; text: qsTr("SONGS") }
+    TextMetrics { id: chartsLblMetrics; font.pixelSize: 9; font.bold: true; font.letterSpacing: 0.4; text: qsTr("CHARTS") }
+    TextMetrics { id: playsLblMetrics; font.pixelSize: 9; font.bold: true; font.letterSpacing: 0.4; text: qsTr("PLAYS") }
 
     readonly property real statsFullWidth: Math.ceil(songsNumMetrics.advanceWidth) + Math.ceil(songsLblMetrics.advanceWidth) + 3
         + Math.ceil(chartsNumMetrics.advanceWidth) + Math.ceil(chartsLblMetrics.advanceWidth) + 3
@@ -159,7 +159,7 @@ Rectangle {
 
                     Text {
                         objectName: "packBandName"
-                        text: root.pack.name || ""
+                        text: Theme.packDisplayName(root.pack.name)
                         font.pixelSize: 15
                         font.bold: true
                         color: root.bandInk
@@ -247,7 +247,7 @@ Rectangle {
                             id: fullSongsLbl
                             objectName: "packStatSongsLabel"
                             visible: !root.hideFullStatsLabels
-                            text: "SONGS"
+                            text: qsTr("SONGS")
                             font.pixelSize: 9
                             font.bold: true
                             font.letterSpacing: 0.4
@@ -269,7 +269,7 @@ Rectangle {
                             id: fullChartsLbl
                             objectName: "packStatChartsLabel"
                             visible: !root.hideFullStatsLabels
-                            text: "CHARTS"
+                            text: qsTr("CHARTS")
                             font.pixelSize: 9
                             font.bold: true
                             font.letterSpacing: 0.4
@@ -291,7 +291,7 @@ Rectangle {
                             id: fullPlaysLbl
                             objectName: "packStatPlaysLabel"
                             visible: !root.hideFullStatsLabels
-                            text: "PLAYS"
+                            text: qsTr("PLAYS")
                             font.pixelSize: 9
                             font.bold: true
                             font.letterSpacing: 0.4
@@ -381,9 +381,9 @@ Rectangle {
             spacing: 6
             Repeater {
                 model: [
-                    { label: "FR/PM", cnt: root.tierData.frpmCount || 0, dot: Theme.clearFullRecall, tint: Theme.gridDashFrTint, edge: Theme.gridDashFrEdge, ink: Theme.gridDashFrInk, tinted: true },
-                    { label: "CLR", cnt: root.tierData.clrCount || 0, dot: Theme.clearComplete, tint: Theme.gridDashClrTint, edge: Theme.gridDashClrEdge, ink: Theme.gridDashClrInk, tinted: true },
-                    { label: "ALL", cnt: root.allCount, dot: Theme.textSecondary, tinted: false }
+                    { label: qsTr("FR/PM"), cnt: root.tierData.frpmCount || 0, dot: Theme.clearFullRecall, tint: Theme.gridDashFrTint, edge: Theme.gridDashFrEdge, ink: Theme.gridDashFrInk, tinted: true },
+                    { label: qsTr("CLR"), cnt: root.tierData.clrCount || 0, dot: Theme.clearComplete, tint: Theme.gridDashClrTint, edge: Theme.gridDashClrEdge, ink: Theme.gridDashClrInk, tinted: true },
+                    { label: qsTr("ALL"), cnt: root.allCount, dot: Theme.textSecondary, tinted: false }
                 ]
                 delegate: Rectangle {
                     Layout.fillWidth: true
@@ -413,8 +413,8 @@ Rectangle {
             spacing: 3
             Repeater {
                 model: [
-                    { label: "Clear", segs: root.lampSegments },
-                    { label: "Grade", segs: root.gradeSegments }
+                    { label: qsTr("Clear"), segs: root.lampSegments },
+                    { label: qsTr("Grade"), segs: root.gradeSegments }
                 ]
                 delegate: RowLayout {
                     Layout.fillWidth: true
@@ -474,7 +474,7 @@ Rectangle {
                     spacing: 8
                     readonly property bool hasSong: Boolean(modelData.songId)
                     Text {
-                        text: modelData.key === "best_ptt" ? "BEST PTT" : (modelData.key === "best_score" ? "BEST SCORE" : "MOST PLAYED")
+                        text: modelData.key === "best_ptt" ? qsTr("BEST PTT") : (modelData.key === "best_score" ? qsTr("BEST SCORE") : qsTr("MOST PLAYED"))
                         font.pixelSize: 9
                         font.bold: true
                         font.letterSpacing: 0.4
@@ -541,20 +541,20 @@ Rectangle {
                 objectName: "metricTileRepeater"
                 model: [
                     {
-                        title: "Avg Score",
+                        title: qsTr("Avg Score"),
                         value: root.formatAvgScore(root.tierData ? root.tierData.avgScore : 0)
                     },
                     {
-                        title: "Frame",
+                        title: qsTr("Frame"),
                         value: String(root.tierData && root.tierData.frameCount !== undefined ? root.tierData.frameCount : 0),
                         ink: Theme.frameHighlight
                     },
                     {
-                        title: "Play Time",
+                        title: qsTr("Play Time"),
                         value: root.tierData && root.tierData.playTimeStr ? String(root.tierData.playTimeStr) : "0m"
                     },
                     {
-                        title: "This Year",
+                        title: qsTr("This Year"),
                         value: root.tierData && root.tierData.thisYearPlayTimeStr ? String(root.tierData.thisYearPlayTimeStr) : "0m"
                     }
                 ]

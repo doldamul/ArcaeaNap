@@ -12,7 +12,7 @@ Window {
     height: 480
     minimumWidth: 480
     maximumWidth: 480
-    title: usesMacCocoaWindow ? "" : "About"
+    title: usesMacCocoaWindow ? "" : qsTr("About")
     color: Theme.bgCard
     transientParent: null
     flags: usesAppWindowTitleBar ? (Qt.Dialog | Qt.WindowCloseButtonHint | Qt.WindowTitleHint) : (Qt.Dialog | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint)
@@ -137,7 +137,7 @@ Window {
                         color: Theme.textTitle
                     }
                     Text {
-                        text: "Version " + aboutWindow.appVersion
+                        text: qsTr("Version %1").arg(aboutWindow.appVersion)
                         font.pixelSize: 18
                         color: Theme.textSecondary
                     }
@@ -151,20 +151,20 @@ Window {
 
                 Text {
                     width: parent.width
-                    text: "Build Date: " + aboutWindow.buildDate
+                    text: qsTr("Build Date: %1").arg(aboutWindow.buildDate)
                     font.pixelSize: 14
                     color: Theme.textSecondary
                 }
                 Text {
                     width: parent.width
-                    text: "Author: doldamul"
+                    text: qsTr("Author: %1").arg("doldamul")
                     font.pixelSize: 14
                     color: Theme.textSecondary
                 }
                 Text {
                     width: parent.width
                     textFormat: Text.RichText
-                    text: "Repository: <a href=\"" + aboutWindow.repositoryUrl + "\">" + aboutWindow.repositoryUrl + "</a>"
+                    text: qsTr("Repository: %1").arg("<a href=\"" + aboutWindow.repositoryUrl + "\">" + aboutWindow.repositoryUrl + "</a>")
                     font.pixelSize: 14
                     color: Theme.textSecondary
                     linkColor: Theme.accent
@@ -179,7 +179,7 @@ Window {
                 spacing: 8
 
                 Text {
-                    text: "Updates"
+                    text: qsTr("Updates")
                     font.pixelSize: 14
                     font.bold: true
                     color: Theme.textPrimary
@@ -214,13 +214,13 @@ Window {
                             }
                             text: {
                                 switch (updateHandler ? updateHandler.phase : "") {
-                                case "checking": return "Checking"
-                                case "available": return "Update available"
-                                case "downloading": return "Downloading"
-                                case "downloaded": return "Downloaded"
-                                case "not-available": return "Up to date"
-                                case "error": return "Error"
-                                default: return "Not checked"
+                                case "checking": return qsTr("Checking")
+                                case "available": return qsTr("Update available")
+                                case "downloading": return qsTr("Downloading")
+                                case "downloaded": return qsTr("Downloaded")
+                                case "not-available": return qsTr("Up to date")
+                                case "error": return qsTr("Error")
+                                default: return qsTr("Not checked")
                                 }
                             }
                         }
@@ -248,13 +248,13 @@ Window {
                                     && !(updateHandler.phase === "downloaded" && !updateHandler.isFrozen))
                                  : true
                         text: {
-                            if (!updateHandler) return "Check for Updates"
+                            if (!updateHandler) return qsTr("Check for Updates")
                             switch (updateHandler.phase) {
-                            case "available": return "Download"
-                            case "downloading": return "Cancel"
-                            case "downloaded": return "Install && Restart"
-                            case "installing": return "Installing…"
-                            default: return "Check for Updates"
+                            case "available": return qsTr("Download")
+                            case "downloading": return qsTr("Cancel")
+                            case "downloaded": return qsTr("Install && Restart")
+                            case "installing": return qsTr("Installing…")
+                            default: return qsTr("Check for Updates")
                             }
                         }
                         onClicked: {
@@ -284,7 +284,7 @@ Window {
                     Basic.Button {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !!updateHandler && updateHandler.phase === "downloaded"
-                        text: "Show in Folder"
+                        text: qsTr("Show in Folder")
                         onClicked: { if (updateHandler) updateHandler.revealDownload() }
                         hoverEnabled: true
                         background: Rectangle {
@@ -306,7 +306,7 @@ Window {
                 Text {
                     width: parent.width
                     visible: !!updateHandler && updateHandler.phase === "downloaded" && !updateHandler.isFrozen
-                    text: "In-app install isn't supported in dev builds. Use 'Show in Folder' to install manually."
+                    text: qsTr("In-app install isn't supported in dev builds. Use 'Show in Folder' to install manually.")
                     font.pixelSize: 12
                     color: Theme.textLight
                     wrapMode: Text.Wrap
@@ -352,7 +352,7 @@ Window {
                 Text {
                     width: parent.width
                     textFormat: Text.RichText
-                    text: "<a href=\"" + aboutWindow.repositoryUrl + "/releases\">View releases</a>"
+                    text: "<a href=\"" + aboutWindow.repositoryUrl + "/releases\">" + qsTr("View releases") + "</a>"
                     font.pixelSize: 13
                     color: Theme.textSecondary
                     linkColor: Theme.accent
@@ -363,7 +363,7 @@ Window {
             // Open Source Licenses Button
             Basic.Button {
                 Layout.alignment: Qt.AlignHCenter
-                text: "Third-Party Licenses & Notices"
+                text: qsTr("Third-Party Licenses & Notices")
                 height: 36
                 onClicked: aboutWindow.openOssRequested()
                 hoverEnabled: true
@@ -385,7 +385,7 @@ Window {
             // Copyright Section
             Text {
                 Layout.fillWidth: true
-                text: "Arcaea and all related assets are the property of lowiro.\nAll rights reserved."
+                text: qsTr("Arcaea and all related assets are the property of lowiro.\nAll rights reserved.")
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: 12
@@ -406,7 +406,7 @@ Window {
                         spacing: 4
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Homepage"
+                            text: qsTr("Homepage")
                             font.pixelSize: 13
                             color: homepageMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
                             font.underline: homepageMouseArea.containsMouse
@@ -435,7 +435,7 @@ Window {
                         spacing: 4
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Privacy Policy"
+                            text: qsTr("Privacy Policy")
                             font.pixelSize: 13
                             color: privacyMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
                             font.underline: privacyMouseArea.containsMouse
@@ -464,7 +464,7 @@ Window {
                         spacing: 4
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "Terms of Service"
+                            text: qsTr("Terms of Service")
                             font.pixelSize: 13
                             color: termsMouseArea.containsMouse ? Theme.textTitle : Theme.textSecondary
                             font.underline: termsMouseArea.containsMouse

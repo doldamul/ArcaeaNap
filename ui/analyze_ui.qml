@@ -56,7 +56,7 @@ Item {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Concurrent Write Risk Detected"
+                    text: qsTr("Concurrent Write Risk Detected")
                     font.bold: true
                     font.pixelSize: 16
                     color: Theme.browserBtnBg
@@ -75,7 +75,7 @@ Item {
                 spacing: 8
 
                 Basic.Button {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: writeConflictPopup.close()
                     background: Rectangle { color: Theme.bgButton; radius: 6 }
                     contentItem: Text {
@@ -87,7 +87,7 @@ Item {
                 }
 
                 Basic.Button {
-                    text: "Force Start"
+                    text: qsTr("Force Start")
                     onClicked: {
                         writeConflictPopup.close()
                         analysisHandler.startAnalysisForce()
@@ -136,7 +136,7 @@ Item {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Browser Not Installed"
+                    text: qsTr("Browser Not Installed")
                     font.bold: true
                     font.pixelSize: 16
                     color: Theme.browserBtnBg
@@ -144,7 +144,7 @@ Item {
             }
 
             Text {
-                text: "Playwright Chromium browser is required for analysis.\nPlease install it from the Settings tab before starting."
+                text: qsTr("Playwright Chromium browser is required for analysis.\nPlease install it from the Settings tab before starting.")
                 width: parent.width
                 wrapMode: Text.WordWrap
                 color: Theme.textPrimary
@@ -155,7 +155,7 @@ Item {
                 spacing: 8
 
                 Basic.Button {
-                    text: "Close"
+                    text: qsTr("Close")
                     onClicked: browserNotInstalledPopup.close()
                     background: Rectangle { color: Theme.bgButton; radius: 6 }
                     contentItem: Text {
@@ -167,7 +167,7 @@ Item {
                 }
 
                 Basic.Button {
-                    text: "Go to Settings"
+                    text: qsTr("Go to Settings")
                     onClicked: {
                         browserNotInstalledPopup.close()
                         if (analyzeRoot.appWindow && analyzeRoot.appWindow.settingsWindow) {
@@ -220,7 +220,7 @@ Item {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Database Missing"
+                    text: qsTr("Database Missing")
                     font.bold: true
                     font.pixelSize: 16
                     color: Theme.browserBtnBg
@@ -228,7 +228,7 @@ Item {
             }
 
             Text {
-                text: "songs.db is required for analysis.\nPlease generate it from the Settings."
+                text: qsTr("songs.db is required for analysis.\nPlease generate it from the Settings.")
                 width: parent.width
                 wrapMode: Text.WordWrap
                 color: Theme.textPrimary
@@ -239,7 +239,7 @@ Item {
                 spacing: 8
 
                 Basic.Button {
-                    text: "Close"
+                    text: qsTr("Close")
                     onClicked: dbMissingAnalyzePopup.close()
                     background: Rectangle { color: Theme.bgButton; radius: 6 }
                     contentItem: Text {
@@ -251,7 +251,7 @@ Item {
                 }
 
                 Basic.Button {
-                    text: "Go to Settings"
+                    text: qsTr("Go to Settings")
                     onClicked: {
                         dbMissingAnalyzePopup.close()
                         if (analyzeRoot.appWindow && analyzeRoot.appWindow.settingsWindow) {
@@ -329,7 +329,7 @@ Item {
                         spacing: 20
 
                         Text {
-                            text: "Data\nSynchronization"
+                            text: qsTr("Data\nSynchronization")
                             font.pixelSize: 36
                             font.bold: true
                             color: Theme.textTitle
@@ -337,7 +337,7 @@ Item {
                         }
 
                         Text {
-                            text: "Connect to Arcaea Online to retrieve latest scores"
+                            text: qsTr("Connect to Arcaea Online to retrieve latest scores")
                             color: Theme.textMuted
                             font.pixelSize: 14
                             wrapMode: Text.WordWrap
@@ -358,7 +358,7 @@ Item {
                                 anchors.centerIn: parent
                                 spacing: 10
                                 UiIcon { name: "play_filled"; color: Theme.bgCard; size: 16; anchors.verticalCenter: parent.verticalCenter }
-                                Text { text: "Start Analysis"; color: Theme.bgCard; font.bold: true; font.pixelSize: 18; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: qsTr("Start Analysis"); color: Theme.bgCard; font.bold: true; font.pixelSize: 18; anchors.verticalCenter: parent.verticalCenter }
                             }
                             MouseArea {
                                 anchors.fill: parent
@@ -391,7 +391,7 @@ Item {
                                 RowLayout {
                                     spacing: 6
                                     Text { 
-                                        text: "Play Count Analyze Mode"
+                                        text: qsTr("Play Count Analyze Mode")
                                         font.bold: true
                                         color: Theme.textPrimary 
                                     }
@@ -415,9 +415,9 @@ Item {
                                             y: -10
                                             
                                             contentItem: Text {
-                                                text: "Arcaea Online resets 'Yearly Play Count' data annually on Jan 1st (00:00 GMT).\n\n" +
-                                                      "Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.\n" +
-                                                      "This is useful for archiving your complete yearly statistics before the reset."
+                                                text: qsTr("Arcaea Online resets 'Yearly Play Count' data annually on Jan 1st (00:00 GMT).\n\n") +
+                                                      qsTr("Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.\n") +
+                                                      qsTr("This is useful for archiving your complete yearly statistics before the reset.")
                                                 font.pixelSize: 12
                                                 color: Theme.bgCard
                                                 wrapMode: Text.WordWrap
@@ -514,7 +514,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                     Text { 
-                                        text: "Browser Closed"
+                                        text: qsTr("Browser Closed")
                                         color: statusBar.analysisStatus === "closed" ? Theme.textPrimary : Theme.textFaint
                                         font.pixelSize: 12
                                         font.bold: statusBar.analysisStatus === "closed"
@@ -533,7 +533,7 @@ Item {
                                     }
                                     Text { 
                                         // Show "Logging In" during login, otherwise "Analyzing..."
-                                        text: statusBar.analysisStatus === "login" ? "Logging In" : "Analyzing..."
+                                        text: statusBar.analysisStatus === "login" ? qsTr("Logging In") : qsTr("Analyzing...")
                                         color: statusBar.analysisStatus === "login" || statusBar.analysisStatus === "analyzing" ? Theme.textPrimary : Theme.textFaint
                                         font.pixelSize: 12
                                         font.bold: statusBar.analysisStatus === "login" || statusBar.analysisStatus === "analyzing"
@@ -551,7 +551,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                     Text { 
-                                        text: "Ready"
+                                        text: qsTr("Ready")
                                         color: statusBar.analysisStatus === "ready" ? Theme.textPrimary : Theme.textFaint
                                         font.pixelSize: 12
                                         font.bold: statusBar.analysisStatus === "ready"
@@ -752,7 +752,7 @@ Item {
                     spacing: 20
 
                     Text { 
-                        text: "Synchronization Status" 
+                        text: qsTr("Synchronization Status") 
                         font.pixelSize: 20
                         font.bold: true
                         color: Theme.textTitle 
@@ -821,7 +821,7 @@ Item {
                                 
                                 // Last Played label
                                 Text {
-                                    text: "last played"
+                                    text: qsTr("last played")
                                     font.pixelSize: 10
                                     color: Theme.textLight
                                     Layout.preferredWidth: 120
@@ -831,7 +831,7 @@ Item {
                                 
                                 // Last Synced label  
                                 Text {
-                                    text: "last synced"
+                                    text: qsTr("last synced")
                                     font.pixelSize: 10
                                     color: Theme.textLight
                                     Layout.fillWidth: true
@@ -1412,7 +1412,7 @@ Item {
                     }
 
                     Text {
-                        text: "LIVE LOGS"
+                        text: qsTr("LIVE LOGS")
                         color: Theme.textMuted
                         font.bold: true
                         font.pixelSize: 11

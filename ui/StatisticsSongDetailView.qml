@@ -166,7 +166,7 @@ ColumnLayout {
                                                 }
                                                 Text {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    text: "Back to Pack Dashboard"
+                                                    text: qsTr("Back to Pack Dashboard")
                                                     color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
                                                     font.bold: true
                                                     font.pixelSize: 13
@@ -192,7 +192,7 @@ ColumnLayout {
                                                 }
                                                 Text {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    text: "Back to Grid"
+                                                    text: qsTr("Back to Grid")
                                                     color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
                                                     font.bold: true
                                                     font.pixelSize: 13
@@ -400,7 +400,7 @@ ColumnLayout {
                                         property string displayPackName: {
                                             if (!currentSong) return ""
                                             if (isNarrow && (currentSong.strictPackAbbr || currentSong.packAbbr)) return currentSong.strictPackAbbr || currentSong.packAbbr
-                                            return currentSong.strictPack || currentSong.pack || currentSong.packAbbr || ""
+                                            return Theme.packDisplayName(currentSong.strictPack || currentSong.pack || currentSong.packAbbr || "")
                                         }
 
                                         // 1. Pack Chip (Clickable -> Pack Dashboard)
@@ -517,7 +517,7 @@ ColumnLayout {
                                         spacing: 10
 
                                         Text { 
-                                            text: (currentSong && currentSong.title) ? currentSong.title : "Select a song"
+                                            text: (currentSong && currentSong.title) ? currentSong.title : qsTr("Select a song")
                                             font.family: titleFontFamily
                                             color: Theme.detailHeaderTitle; font.bold: true
                                             font.pixelSize: isNarrow ? 24 : 36
@@ -539,8 +539,8 @@ ColumnLayout {
                                 text: {
                                     if (!currentSong) return ""
                                     var count = currentSong.songTotalPlayCount
-                                    if (!count || count <= 0) return "Never played"
-                                    return count + " plays"
+                                    if (!count || count <= 0) return qsTr("Never played")
+                                    return qsTr("%n plays", "", count)
                                 }
                                 color: Theme.detailHeaderPlayCount
                                 font.pixelSize: 13

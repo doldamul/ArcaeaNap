@@ -33,6 +33,35 @@ def platform_key(platform_name: str | None = None, machine: str | None = None) -
     )
 
 
+# Translation sources are dev-only; the app loads compiled .qm files.
+RESOURCE_EXCLUDED_SUFFIXES = frozenset({".ts"})
+
+
+def resource_include_files(project_root: Path) -> list[tuple[str, str]]:
+    """cx_Freeze include_files for resources/, leaving out RESOURCE_EXCLUDED_SUFFIXES.
+
+    Directories without excluded files are copied whole; a directory that has any is
+    expanded so only the files to ship are listed.
+    """
+    resources = project_root / "resources"
+    pairs: list[tuple[str, str]] = []
+
+    def visit(path: Path) -> None:
+        rel = path.relative_to(project_root)
+        if path.is_dir():
+            if any(p.is_file() and p.suffix.lower() in RESOURCE_EXCLUDED_SUFFIXES for p in path.rglob("*")):
+                for child in sorted(path.iterdir()):
+                    visit(child)
+            else:
+                pairs.append((str(path), str(rel)))
+        elif path.suffix.lower() not in RESOURCE_EXCLUDED_SUFFIXES:
+            pairs.append((str(path), str(rel)))
+
+    for child in sorted(resources.iterdir()):
+        visit(child)
+    return pairs
+
+
 def native_build_dir(project_root: Path, target: str) -> Path:
     return project_root / "build" / "native" / target
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from utils import app_build_info
+from PyQt6.QtCore import QCoreApplication
 
 APP_TITLE = app_build_info.APP_TITLE
 APP_VERSION = app_build_info.APP_VERSION
@@ -100,6 +101,27 @@ OPEN_SOURCE_ITEMS = [
         "license": "ISC",
         "copyright": "Lucide Contributors; portions Cole Bemis (Feather, MIT)",
         "license_file": "lucide-isc.txt",
+    },
+    {
+        "name": "Monoplex KR",
+        "url": "https://github.com/y-kim/monoplex",
+        "license": "OFL-1.1",
+        "copyright": "Kim Yangsu; IBM Corp.",
+        "license_file": "monoplex-kr-ofl.txt",
+    },
+    {
+        "name": "Noto Sans JP",
+        "url": "https://fonts.google.com/noto/specimen/Noto+Sans+JP",
+        "license": "OFL-1.1",
+        "copyright": "Adobe / Google LLC",
+        "license_file": "noto-sans-jp-ofl.txt",
+    },
+    {
+        "name": "Pretendard JP",
+        "url": "https://github.com/orioncactus/pretendard",
+        "license": "OFL-1.1",
+        "copyright": "Kil Hyung-jin",
+        "license_file": "pretendard-jp-ofl.txt",
     },
     {
         "name": "win32ctypes",
@@ -209,7 +231,7 @@ def _get_build_date() -> str:
     if app_build_info.BUILD_TIMESTAMP > 0:
         return datetime.fromtimestamp(app_build_info.BUILD_TIMESTAMP).strftime("%Y-%m-%d %H:%M:%S")
 
-    return "Unknown"
+    return QCoreApplication.translate("AboutService", "Unknown")
 
 
 def build_about_context(repo_root: str) -> dict[str, Any]:

@@ -201,7 +201,7 @@ ColumnLayout {
                                                 spacing: 8
 
                                                 Text {
-                                                    text: (packDashboardScrollView.currentPack ? packDashboardScrollView.currentPack.name : "") || ""
+                                                    text: Theme.packDisplayName(packDashboardScrollView.currentPack ? packDashboardScrollView.currentPack.name : "")
                                                     font.family: titleFontFamily
                                                     font.pixelSize: 22
                                                     font.bold: true
@@ -258,8 +258,9 @@ ColumnLayout {
 
                                                 // Song & chart count
                                                 Text {
-                                                    text: ((packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.song_count) ? packDashboardScrollView.currentPack.song_count : 0) + " songs • " +
-                                                          ((packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.chart_count) ? packDashboardScrollView.currentPack.chart_count : 0) + " charts"
+                                                    text: qsTr("%1 songs • %2 charts")
+                                                          .arg((packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.song_count) ? packDashboardScrollView.currentPack.song_count : 0)
+                                                          .arg((packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.chart_count) ? packDashboardScrollView.currentPack.chart_count : 0)
                                                     font.pixelSize: 13
                                                     color: Theme.detailHeaderArtist
                                                     Layout.alignment: Qt.AlignVCenter
@@ -293,7 +294,7 @@ ColumnLayout {
                                             // Total Plays
                                             Text {
                                                 id: totalPlaysText
-                                                text: "Total " + ((packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.total_plays !== undefined) ? packDashboardScrollView.currentPack.total_plays : 0).toLocaleString(Qt.locale("en_US"), 'f', 0) + " Plays"
+                                                text: qsTr("Total %1 Plays").arg(((packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.total_plays !== undefined) ? packDashboardScrollView.currentPack.total_plays : 0).toLocaleString(Qt.locale("en_US"), 'f', 0))
                                                 font.pixelSize: 14
                                                 font.bold: true
                                                 color: Theme.detailHeaderTitle
@@ -411,7 +412,7 @@ ColumnLayout {
 
                                                 Text {
                                                     Layout.alignment: Qt.AlignHCenter
-                                                    text: "FR.PM / CLR / ALL"
+                                                    text: qsTr("FR/PM / CLR / ALL")
                                                     font.pixelSize: 11
                                                     font.bold: true
                                                     color: heroProgressCard.labelColor
@@ -450,7 +451,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: !packDashboardPage.isNarrow
                                     Layout.preferredHeight: packDashboardPage.topRecordsHeight
-                                    title: "Best Potential"
+                                    title: qsTr("Best Potential")
                                     kind: "potential"
                                     packColor: packDashboardPage.packColor
                                     packId: packDashboardScrollView.currentPack ? (packDashboardScrollView.currentPack.id || "") : ""
@@ -466,7 +467,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: !packDashboardPage.isNarrow
                                     Layout.preferredHeight: packDashboardPage.topRecordsHeight
-                                    title: "Best Score"
+                                    title: qsTr("Best Score")
                                     kind: "score"
                                     packColor: packDashboardPage.packColor
                                     packId: packDashboardScrollView.currentPack ? (packDashboardScrollView.currentPack.id || "") : ""
@@ -482,7 +483,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: !packDashboardPage.isNarrow
                                     Layout.preferredHeight: packDashboardPage.topRecordsHeight
-                                    title: "Most Played"
+                                    title: qsTr("Most Played")
                                     kind: "plays"
                                     packColor: packDashboardPage.packColor
                                     packId: packDashboardScrollView.currentPack ? (packDashboardScrollView.currentPack.id || "") : ""
@@ -504,8 +505,10 @@ ColumnLayout {
                                 function calcLegendTextWidth(str) {
                                     var w = 0;
                                     for (var i = 0; i < str.length; i++) {
+                                        var code = str.charCodeAt(i);
                                         var ch = str.charAt(i);
-                                        if (ch === ' ') w += 3;
+                                        if (code >= 0x1100) w += 10;
+                                        else if (ch === ' ') w += 3;
                                         else if (ch === '-' || ch === 'I' || ch === 'l') w += 4;
                                         else if (ch === 'M' || ch === 'W') w += 8;
                                         else if (ch >= 'A' && ch <= 'Z') w += 7;
@@ -604,19 +607,27 @@ ColumnLayout {
 
                                     property var clearSegments: {
                                         var stages = [
-                                            { name: "PM", count: lamps.pm || 0, col: Theme.clearPureMemory },
-                                            { name: "FR", count: lamps.fr || 0, col: Theme.clearFullRecall },
-                                            { name: "Hard", count: lamps.hard || 0, col: Theme.clearHard },
-                                            { name: "Clear", count: lamps.complete || 0, col: Theme.clearComplete },
-                                            { name: "Easy", count: lamps.easy || 0, col: Theme.clearEasy },
-                                            { name: "Lost", count: lamps.lost || 0, col: Theme.clearLost },
-                                            { name: "-", count: lamps.unplayed || 0, col: Theme.scoreRankNone }
+                                            { fullName: qsTr("Pure Memory", "clearFull"), shortName: qsTr("PM", "clearShort"), count: lamps.pm || 0, col: Theme.clearPureMemory },
+                                            { fullName: qsTr("Full Recall", "clearFull"), shortName: qsTr("FR", "clearShort"), count: lamps.fr || 0, col: Theme.clearFullRecall },
+                                            { fullName: qsTr("Hard Clear", "clearFull"), shortName: qsTr("Hard", "clearShort"), count: lamps.hard || 0, col: Theme.clearHard },
+                                            { fullName: qsTr("Track Complete", "clearFull"), shortName: qsTr("Clear", "clearShort"), count: lamps.complete || 0, col: Theme.clearComplete },
+                                            { fullName: qsTr("Easy Clear", "clearFull"), shortName: qsTr("Easy", "clearShort"), count: lamps.easy || 0, col: Theme.clearEasy },
+                                            { fullName: qsTr("Track Lost", "clearFull"), shortName: qsTr("Lost", "clearShort"), count: lamps.lost || 0, col: Theme.clearLost },
+                                            { fullName: "-", shortName: "-", count: lamps.unplayed || 0, col: Theme.scoreRankNone }
                                         ]
                                         var active = stages.filter(function(s) { return s.count > 0 })
                                         var tot = 0
                                         for (var i = 0; i < active.length; i++) tot += active[i].count
                                         if (tot <= 0) tot = totalCount > 0 ? totalCount : 1
+                                        var availW = clearLegendArea.width > 0 ? clearLegendArea.width : 320
+                                        var fullTotalW = 0
+                                        for (var k = 0; k < active.length; k++) {
+                                            fullTotalW += 8 + dualGraphLayout.calcLegendTextWidth(active[k].fullName + " " + active[k].count)
+                                        }
+                                        if (active.length > 1) fullTotalW += (active.length - 1) * 8
+                                        var useFull = fullTotalW <= availW
                                         for (var j = 0; j < active.length; j++) {
+                                            active[j].name = useFull ? active[j].fullName : active[j].shortName
                                             active[j].widthFrac = active[j].count / tot
                                             active[j].itemWidth = 8 + dualGraphLayout.calcLegendTextWidth(active[j].name + " " + active[j].count)
                                         }
@@ -637,7 +648,7 @@ ColumnLayout {
 
                                             Text {
                                                 objectName: "cardTitle"
-                                                text: "Clear Status"
+                                                text: qsTr("Clear Status")
                                                 font.pixelSize: 12
                                                 font.bold: true
                                                 color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
@@ -794,7 +805,7 @@ ColumnLayout {
 
                                             Text {
                                                 objectName: "cardTitle"
-                                                text: "Score Grade"
+                                                text: qsTr("Score Grade")
                                                 font.pixelSize: 12
                                                 font.bold: true
                                                 color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
@@ -926,7 +937,7 @@ ColumnLayout {
 
                                         Text {
                                             objectName: "cardTitle"
-                                            text: "Average Score"
+                                            text: qsTr("Average Score")
                                             font.pixelSize: 12
                                             font.bold: true
                                             color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
@@ -959,7 +970,7 @@ ColumnLayout {
 
                                         Text {
                                             objectName: "cardTitle"
-                                            text: "FRAME"
+                                            text: qsTr("FRAME", "frame-limited max achievements, word label")
                                             font.pixelSize: 12
                                             font.bold: true
                                             color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
@@ -1004,7 +1015,7 @@ ColumnLayout {
 
                                         Text {
                                             objectName: "cardTitle"
-                                            text: "Play Time"
+                                            text: qsTr("Play Time")
                                             font.pixelSize: 12
                                             font.bold: true
                                             color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary
@@ -1037,7 +1048,7 @@ ColumnLayout {
 
                                         Text {
                                             objectName: "cardTitle"
-                                            text: "This Year"
+                                            text: qsTr("This Year")
                                             font.pixelSize: 12
                                             font.bold: true
                                             color: packDashboardPage.packColor ? Theme.packSelectedSub(packDashboardPage.packColor) : Theme.textSecondary

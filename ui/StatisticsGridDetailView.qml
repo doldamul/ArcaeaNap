@@ -190,14 +190,14 @@ Item {
 
     readonly property var _defaultInnerSortOptions: [
         { text: "BP", value: "bp" },
-        { text: "Level", value: "level" },
-        { text: "S-BP", value: "s_bp" },
-        { text: "P-BP", value: "perceived_bp" },
-        { text: "Version", value: "version" },
-        { text: "Score", value: "score" },
-        { text: "Potential", value: "potential" },
-        { text: "Recent", value: "recent_played" },
-        { text: "Title", value: "title" }
+        { text: qsTr("Level"), value: "level" },
+        { text: qsTr("S-BP"), value: "s_bp" },
+        { text: qsTr("P-BP"), value: "perceived_bp" },
+        { text: qsTr("Version"), value: "version" },
+        { text: qsTr("Score"), value: "score" },
+        { text: qsTr("Potential"), value: "potential" },
+        { text: qsTr("Recent"), value: "recent_played" },
+        { text: qsTr("Title"), value: "title" }
     ]
 
     readonly property var currentInnerSortOptions: {
@@ -234,13 +234,13 @@ Item {
             { label: "EX+", bg: Theme.getGridGradeBarBg("exp") },
             { label: "EX", bg: Theme.getGridGradeBarBg("ex") },
             { label: "AA/A", bg: Theme.getGridGradeBarBg("aa") },
-            { label: "B and below", bg: Theme.getGridGradeBarBg("b") }
+            { label: qsTr("B and below"), bg: Theme.getGridGradeBarBg("b") }
         ]
         : [
-            { label: "Pure Memory", bg: Theme.gridScoreBarBgPm },
-            { label: "Full Recall", bg: Theme.gridScoreBarBgFr },
-            { label: "Clear", bg: Theme.gridScoreBarBgClear },
-            { label: "Not cleared", bg: Theme.gridScoreBarBgMuted }
+            { label: qsTr("Pure Memory"), bg: Theme.gridScoreBarBgPm },
+            { label: qsTr("Full Recall"), bg: Theme.gridScoreBarBgFr },
+            { label: qsTr("Clear"), bg: Theme.gridScoreBarBgClear },
+            { label: qsTr("Not cleared"), bg: Theme.gridScoreBarBgMuted }
         ]
 
     readonly property int mColumns: Math.max(1, tierMetrics && tierMetrics.columns ? tierMetrics.columns : 4)
@@ -547,7 +547,7 @@ Item {
         Text {
             objectName: "detailTierGroupLabel"
             text: tierHeaderRow.tierData && (tierHeaderRow.tierData.tierLabel || tierHeaderRow.tierData.title)
-                ? String(tierHeaderRow.tierData.tierLabel || tierHeaderRow.tierData.title)
+                ? Theme.packDisplayName(String(tierHeaderRow.tierData.tierLabel || tierHeaderRow.tierData.title))
                 : ""
             font.pixelSize: 16
             font.bold: true
@@ -584,10 +584,10 @@ Item {
                     var kind = (td && td.itemKind) ? String(td.itemKind) : "chart"
                     if (kind === "song" || kind === "pack") {
                         var sCnt = td && td.songCount !== undefined ? Number(td.songCount) : 0
-                        return sCnt + (sCnt === 1 ? " song" : " songs")
+                        return sCnt === 1 ? qsTr("%1 song").arg(sCnt) : qsTr("%1 songs").arg(sCnt)
                     }
                     var cnt = td && td.chartCount !== undefined ? td.chartCount : 0
-                    return cnt + (cnt === 1 ? " chart" : " charts")
+                    return cnt === 1 ? qsTr("%1 chart").arg(cnt) : qsTr("%1 charts").arg(cnt)
                 }
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
@@ -647,9 +647,9 @@ Item {
             var mode = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.displayMode)
                 ? String(statisticsHandler.displayMode)
                 : ""
-            if (mode === "pack") return "No packs found"
-            if (mode === "song") return "No songs found"
-            return "No charts found"
+            if (mode === "pack") return qsTr("No packs found")
+            if (mode === "song") return qsTr("No songs found")
+            return qsTr("No charts found")
         }
         anchors.horizontalCenter: parent.horizontalCenter
         y: detailStickyCover.height + (parent.height - detailStickyCover.height - implicitHeight) / 2
@@ -788,15 +788,15 @@ Item {
                         var totals = coverHeaderCol._packHeaderTotals
                         var sCnt = totals ? Number(totals.songs || 0) : 0
                         var cCnt = totals ? Number(totals.charts || 0) : 0
-                        var songPart = coverHeaderCol._formatHeaderCount(sCnt) + (sCnt === 1 ? " SONG" : " SONGS")
-                        var chartPart = coverHeaderCol._formatHeaderCount(cCnt) + (cCnt === 1 ? " CHART" : " CHARTS")
+                        var songPart = (sCnt === 1 ? qsTr("%1 SONG") : qsTr("%1 SONGS")).arg(coverHeaderCol._formatHeaderCount(sCnt))
+                        var chartPart = (cCnt === 1 ? qsTr("%1 CHART") : qsTr("%1 CHARTS")).arg(coverHeaderCol._formatHeaderCount(cCnt))
                         return songPart + " · " + chartPart
                     }
                     var cnt = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.gridItemCount !== undefined)
                         ? Number(statisticsHandler.gridItemCount)
                         : 0
-                    if (mode === "song") return cnt + (cnt === 1 ? " SONG" : " SONGS")
-                    return cnt + (cnt === 1 ? " CHART" : " CHARTS")
+                    if (mode === "song") return (cnt === 1 ? qsTr("%1 SONG") : qsTr("%1 SONGS")).arg(cnt)
+                    return (cnt === 1 ? qsTr("%1 CHART") : qsTr("%1 CHARTS")).arg(cnt)
                 }
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
@@ -815,26 +815,27 @@ Item {
                             ? String(gridDetailRoot.gridTiers[0].itemKind)
                             : "chart")
                     if (dispMode === "pack") {
-                        return groups + (groups === 1 ? " pack" : " packs")
+                        return groups === 1 ? qsTr("%1 pack").arg(groups) : qsTr("%1 packs").arg(groups)
                     }
-                    var groupWord = (groups === 1) ? "group" : "groups"
                     var mode = (typeof statisticsHandler !== "undefined" && statisticsHandler && statisticsHandler.sortMode)
                         ? String(statisticsHandler.sortMode)
                         : ""
                     var sortLabel = ""
                     switch (mode) {
-                        case "level": sortLabel = "Level"; break
+                        case "level": sortLabel = qsTr("Level"); break
                         case "bp": sortLabel = "BP"; break
-                        case "s_bp": sortLabel = "S-BP"; break
-                        case "perceived_bp": sortLabel = "P-BP"; break
-                        case "version": sortLabel = "Version"; break
-                        case "score": sortLabel = "Score"; break
-                        case "potential": sortLabel = "Potential"; break
-                        case "recent_played": sortLabel = "Recent"; break
-                        case "title": sortLabel = "Title"; break
+                        case "s_bp": sortLabel = qsTr("S-BP"); break
+                        case "perceived_bp": sortLabel = qsTr("P-BP"); break
+                        case "version": sortLabel = qsTr("Version"); break
+                        case "score": sortLabel = qsTr("Score"); break
+                        case "potential": sortLabel = qsTr("Potential"); break
+                        case "recent_played": sortLabel = qsTr("Recent"); break
+                        case "title": sortLabel = qsTr("Title"); break
                         default: sortLabel = ""; break
                     }
-                    return sortLabel ? (groups + " " + sortLabel + " " + groupWord) : (groups + " " + groupWord)
+                    if (sortLabel)
+                        return (groups === 1 ? qsTr("%1 %2 group") : qsTr("%1 %2 groups")).arg(groups).arg(sortLabel)
+                    return groups === 1 ? qsTr("%1 group").arg(groups) : qsTr("%1 groups").arg(groups)
                 }
                 font.pixelSize: 22
                 font.bold: true
@@ -859,7 +860,7 @@ Item {
             }
 
             Text {
-                text: "Grid Size"
+                text: qsTr("Grid Size")
                 font.pixelSize: 11
                 color: Theme.textSecondary
                 anchors.verticalCenter: parent.verticalCenter
@@ -961,7 +962,7 @@ Item {
             spacing: 8
 
             Text {
-                text: "Show"
+                text: qsTr("Show")
                 font.pixelSize: 11
                 color: Theme.textSecondary
                 anchors.verticalCenter: parent.verticalCenter
@@ -971,7 +972,7 @@ Item {
                 id: showOptionCombo
                 objectName: "gridShowOptionCombo"
                 anchors.verticalCenter: parent.verticalCenter
-                optionLabels: ["Score", "Percent", "Percent + PM detail"]
+                optionLabels: [qsTr("Score"), qsTr("Percent"), qsTr("Percent + PM detail")]
                 optionValues: ["score", "percent", "percent_pm"]
                 selectedValue: gridDetailRoot.currentScoreDisplayOption
                 onOptionSelected: function(val) {
@@ -995,7 +996,7 @@ Item {
             }
 
             Text {
-                text: "Bar"
+                text: qsTr("Bar")
                 font.pixelSize: 11
                 color: Theme.textSecondary
                 anchors.verticalCenter: parent.verticalCenter
@@ -1005,7 +1006,7 @@ Item {
                 id: barModeCombo
                 objectName: "gridBarModeCombo"
                 anchors.verticalCenter: parent.verticalCenter
-                optionLabels: ["Clear", "Grade"]
+                optionLabels: [qsTr("Clear"), qsTr("Grade")]
                 optionValues: ["clear", "grade"]
                 selectedValue: gridDetailRoot.currentBarMode
                 onOptionSelected: function(val) {
@@ -1029,7 +1030,7 @@ Item {
             }
 
             Text {
-                text: "In group"
+                text: qsTr("In group")
                 font.pixelSize: 11
                 color: Theme.textSecondary
                 anchors.verticalCenter: parent.verticalCenter

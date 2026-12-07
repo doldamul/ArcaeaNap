@@ -280,7 +280,7 @@ Rectangle {
                                 Text {
                                     objectName: "topRecordValueSuffix"
                                     visible: cardRoot.kind === "plays"
-                                    text: " plays"
+                                    text: qsTr(" plays")
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     color: Theme.textMuted
@@ -448,7 +448,7 @@ Rectangle {
                                 Text {
                                     objectName: "topRecordValueSuffix"
                                     visible: cardRoot.kind === "plays"
-                                    text: " plays"
+                                    text: qsTr(" plays")
                                     font.pixelSize: 10
                                     font.weight: Font.DemiBold
                                     color: Theme.textMuted

@@ -9,7 +9,7 @@ Window {
     height: 860
     minimumWidth: 880
     minimumHeight: 680
-    title: "Third-Party Licenses & Notices"
+    title: qsTr("Third-Party Licenses & Notices")
     color: Theme.bgWindow
     transientParent: null
 
@@ -120,7 +120,7 @@ Window {
 
                         Text {
                             width: parent.width
-                            text: "Copyright Owner: " + (ossWindow.selectedItem ? (ossWindow.selectedItem.copyright || "") : "")
+                            text: qsTr("Copyright Owner: %1").arg(ossWindow.selectedItem ? (ossWindow.selectedItem.copyright || "") : "")
                             font.pixelSize: 16
                             color: Theme.textPrimary
                             linkColor: Theme.accent
@@ -132,7 +132,7 @@ Window {
                             textFormat: Text.RichText
                             text: {
                                 const link = ossWindow.selectedItem ? (ossWindow.selectedItem.url || "") : ""
-                                return "Library Link: <a href=\"" + link + "\">" + link + "</a>"
+                                return qsTr("Library Link: %1").arg("<a href=\"" + link + "\">" + link + "</a>")
                             }
                             font.pixelSize: 16
                             color: Theme.textPrimary

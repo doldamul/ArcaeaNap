@@ -29,6 +29,7 @@ _config_default = {
     'general': {
         'cache_path': './arcaea_nap_data/',
         'song_title_language': 'en',  # 'en' or 'jp'
+        'ui_language': 'en',  # 'en' or 'ko' (UI text language; independent of song titles)
         'theme_mode': 'system',  # 'system', 'light', or 'dark'
         'pack_classification_mode': 'strict',  # 'strict' or 'conceptual'
         'excluded_packs': '',  # JSON list of excluded pack names, e.g. '[]'
@@ -119,6 +120,13 @@ def _validate_song_title_language(v: str) -> str:
     value = str(v).strip().lower()
     if value not in ('en', 'jp'):
         raise ValueError("song_title_language must be 'en' or 'jp'")
+    return value
+
+
+def _validate_ui_language(v: str) -> str:
+    value = str(v if v is not None else '').strip().lower()
+    if value not in ('en', 'ko'):
+        raise ValueError("ui_language must be 'en' or 'ko'")
     return value
 
 
@@ -247,6 +255,7 @@ _converters = {
     'general': {
         'cache_path': _validate_cache_path,
         'song_title_language': _validate_song_title_language,
+        'ui_language': _validate_ui_language,
         'theme_mode': _validate_theme_mode,
         'pack_classification_mode': _validate_pack_classification_mode,
         'excluded_packs': _validate_excluded_packs,

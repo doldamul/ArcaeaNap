@@ -6,7 +6,15 @@ from PyQt6.QtGui import QGuiApplication, QSurfaceFormat, QIcon, QImageReader, QP
 from PyQt6.QtQml import QQmlApplicationEngine
 from PyQt6.QtCore import QUrl, QByteArray, QBuffer, QIODevice, Qt, QTimer, QObject, pyqtSlot
 
-from utils.app_fonts import register_embedded_fonts, get_app_root
+from utils.app_fonts import (
+    register_embedded_fonts,
+    apply_app_ui_font_fallback,
+    get_app_root,
+    CONTEXT_KEY_BASE_UI_FONT,
+    CONTEXT_KEY_UI_FALLBACK_FONT,
+)
+from utils.app_language import AppLanguage, default_i18n_dir
+from utils.configuration import config
 from handlers.startup_handler import StartupHandler
 from handlers.analysis_handler import AnalysisHandler
 from handlers.stats_handler import StatsHandler
@@ -100,6 +108,14 @@ def _set_windows_app_user_model_id():
         print(f"[main] Failed to set AppUserModelID: {e}")
 
 
+def _configure_text_antialiasing():
+    # Qt Quick's default distance-field text on Windows uses subpixel AA (RGB fringes on dense
+    # Hangul). Grayscale keeps the same glyph shapes without fringes. Must run before
+    # QGuiApplication is created; an explicit user value wins.
+    if sys.platform == "win32":
+        os.environ.setdefault("QSG_DISTANCEFIELD_ANTIALIASING", "gray")
+
+
 class BridgeManager(QObject):
     def __init__(self, theme_handler: ThemeHandler, parent=None):
         super().__init__(parent)
@@ -126,6 +142,7 @@ class BridgeManager(QObject):
 
 def main():
     _set_windows_app_user_model_id()
+    _configure_text_antialiasing()
 
     fmt = QSurfaceFormat()
     fmt.setSamples(8)  # MSAA 8x
@@ -155,6 +172,11 @@ def main():
     app.setQuitOnLastWindowClosed(False)
 
     qml_font_context = register_embedded_fonts()
+    apply_app_ui_font_fallback(
+        app,
+        qml_font_context[CONTEXT_KEY_BASE_UI_FONT],
+        qml_font_context[CONTEXT_KEY_UI_FALLBACK_FONT],
+    )
     app_icon, app_logo_source = _resolve_icons()
     about_context = build_about_context(get_app_root())
 
@@ -191,6 +213,9 @@ def main():
 
     for key, value in qml_font_context.items():
         engine.rootContext().setContextProperty(key, value)
+
+    app_language = AppLanguage(app, engine, default_i18n_dir())
+    engine.rootContext().setContextProperty("appLanguage", app_language)
     engine.rootContext().setContextProperty(
         "appLogoSource",
         app_logo_source,
@@ -228,7 +253,9 @@ def main():
     settings_handler.set_analyzer(analysis_handler.analyzer)
     analysis_handler.set_settings_handler(settings_handler)  # Enable connection status updates
     statistics_handler.set_settings_handler(settings_handler)  # Enable pack classification mode updates
+    settings_handler.set_app_language(app_language)
     engine.rootContext().setContextProperty("settingsHandler", settings_handler)
+    app_language.apply(config['general']['ui_language'])
 
     update_handler = UpdateHandler()
     engine.rootContext().setContextProperty("updateHandler", update_handler)

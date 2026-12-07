@@ -14,7 +14,7 @@ Window {
     minimumWidth: 600
     maximumWidth: 600
     minimumHeight: 600
-    title: usesMacCocoaWindow ? "" : "Settings"
+    title: usesMacCocoaWindow ? "" : qsTr("Settings")
     color: Theme.bgWindow
 
     flags: usesAppWindowTitleBar ? (Qt.Dialog | Qt.WindowCloseButtonHint | Qt.WindowTitleHint) : (Qt.Dialog | Qt.WindowCloseButtonHint | Qt.WindowTitleHint | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint)
@@ -128,7 +128,7 @@ Window {
     // Cache Migration Loading Modal
     property bool isMigrating: false
     property string pendingCachePath: ""
-    property string cachePathModeHelpText: "Hover over an option to see details."
+    property string cachePathModeHelpText: qsTr("Hover over an option to see details.")
     
     Connections {
         target: settingsHandler
@@ -235,7 +235,7 @@ Window {
                 }
                 
                 Text {
-                    text: "Moving cache files..."
+                    text: qsTr("Moving cache files...")
                     font.pixelSize: 14
                     font.bold: true
                     color: Theme.textPrimary
@@ -278,7 +278,7 @@ Window {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Migration Failed"
+                    text: qsTr("Migration Failed")
                     font.bold: true
                     font.pixelSize: 16
                     color: Theme.statusOff
@@ -293,7 +293,7 @@ Window {
             }
             
             Basic.Button {
-                text: "OK"
+                text: qsTr("OK")
                 anchors.right: parent.right
                 onClicked: errorPopup.close()
                 background: Rectangle { color: Theme.bgButton; radius: 6 }
@@ -339,7 +339,7 @@ Window {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Concurrent Write Risk Detected"
+                    text: qsTr("Concurrent Write Risk Detected")
                     font.bold: true
                     font.pixelSize: 16
                     color: Theme.browserBtnBg
@@ -358,7 +358,7 @@ Window {
                 spacing: 8
 
                 Basic.Button {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: songDbWriteConflictPopup.close()
                     background: Rectangle { color: Theme.bgButton; radius: 6 }
                     contentItem: Text {
@@ -370,14 +370,14 @@ Window {
                 }
 
                 Basic.Button {
-                    text: "Force Update"
+                    text: qsTr("Force Update")
                     onClicked: {
                         songDbWriteConflictPopup.close()
                         if (settingsHandler) settingsHandler.forceUpdateSongDatabase()
                     }
                     background: Rectangle { color: Theme.browserBtnBg; radius: 6 }
                     contentItem: Text {
-                        text: "Force Update"
+                        text: qsTr("Force Update")
                         color: Theme.bgCard
                         font.bold: true
                         horizontalAlignment: Text.AlignHCenter
@@ -399,7 +399,7 @@ Window {
         closePolicy: Popup.NoAutoClose
         onClosed: {
             settingsWindow.pendingCachePath = ""
-            settingsWindow.cachePathModeHelpText = "Hover over an option to see details."
+            settingsWindow.cachePathModeHelpText = qsTr("Hover over an option to see details.")
         }
 
         background: Rectangle {
@@ -420,7 +420,7 @@ Window {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Which cache path data would you like to use?"
+                    text: qsTr("Which cache path data would you like to use?")
                     font.bold: true
                     font.pixelSize: 16
                     color: Theme.textPrimary
@@ -463,14 +463,14 @@ Window {
                 Basic.Button {
                     id: useOldCacheDataButton
                     Layout.fillWidth: true
-                    text: "Use data from old cache path"
+                    text: qsTr("Use data from old cache path")
                     hoverEnabled: true
                     onHoveredChanged: {
                         if (hovered) {
                             settingsWindow.cachePathModeHelpText =
-                                "Move ArcaeaNap data from your current cache path to the new one.\nExisting files in the new path will be overwritten."
+                                qsTr("Move ArcaeaNap data from your current cache path to the new one.\nExisting files in the new path will be overwritten.")
                         } else if (!useNewCacheDataButton.hovered) {
-                            settingsWindow.cachePathModeHelpText = "Hover over an option to see details."
+                            settingsWindow.cachePathModeHelpText = qsTr("Hover over an option to see details.")
                         }
                     }
                     onClicked: {
@@ -491,14 +491,14 @@ Window {
                 Basic.Button {
                     id: useNewCacheDataButton
                     Layout.fillWidth: true
-                    text: "Use data from new cache path"
+                    text: qsTr("Use data from new cache path")
                     hoverEnabled: true
                     onHoveredChanged: {
                         if (hovered) {
                             settingsWindow.cachePathModeHelpText =
-                                "Use ArcaeaNap data already in the new cache path.\nNothing will be copied or deleted.\nRecommended for multi-client setups."
+                                qsTr("Use ArcaeaNap data already in the new cache path.\nNothing will be copied or deleted.\nRecommended for multi-client setups.")
                         } else if (!useOldCacheDataButton.hovered) {
-                            settingsWindow.cachePathModeHelpText = "Hover over an option to see details."
+                            settingsWindow.cachePathModeHelpText = qsTr("Hover over an option to see details.")
                         }
                     }
                     onClicked: {
@@ -560,12 +560,12 @@ Window {
                     anchors.margins: 30
                     spacing: 24
 
-                    Text { text: "Appearance"; font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
+                    Text { text: qsTr("Appearance"); font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 20
-                        Text { text: "Theme"; font.bold: true; color: Theme.textPrimary }
+                        Text { text: qsTr("Theme"); font.bold: true; color: Theme.textPrimary }
                         Item { Layout.fillWidth: true }
 
                         ThemeModeSelector {
@@ -594,10 +594,10 @@ Window {
                     spacing: 24
 
                     // Header
-                    Text { text: "General"; font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
+                    Text { text: qsTr("General"); font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
 
                     // Account Connections
-                    Text { text: "Account Connections"; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Account Connections"); font.bold: true; color: Theme.textPrimary }
                     RowLayout {
                         spacing: 20
                         
@@ -644,7 +644,7 @@ Window {
                                 
                                 Text {
                                     visible: !arcaeaButton.isConnected
-                                    text: "Not Connected"
+                                    text: qsTr("Not Connected")
                                     font.pixelSize: 11
                                     color: Theme.statusOff
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -661,8 +661,8 @@ Window {
                                 Text {
                                     anchors.centerIn: parent
                                     text: {
-                                        if (arcaeaButton.isConnecting) return "Cancel"
-                                        return arcaeaButton.isConnected ? "Disconnect" : "Connect"
+                                        if (arcaeaButton.isConnecting) return qsTr("Cancel")
+                                        return arcaeaButton.isConnected ? qsTr("Disconnect") : qsTr("Connect")
                                     }
                                     color: {
                                         if (arcaeaButton.isConnecting) {
@@ -748,7 +748,7 @@ Window {
                                 
                                 Text {
                                     visible: !googleButton.isConnected
-                                    text: "Not Connected"
+                                    text: qsTr("Not Connected")
                                     font.pixelSize: 11
                                     color: Theme.statusOff
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -765,7 +765,7 @@ Window {
                                 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: googleButton.isConnected ? "Disconnect" : "Connect"
+                                    text: googleButton.isConnected ? qsTr("Disconnect") : qsTr("Connect")
                                     color: Theme.overlayText
                                     font.bold: true
                                     font.pixelSize: 14
@@ -793,7 +793,7 @@ Window {
                     // Disconnect confirmation dialogs
                     Dialog {
                         id: disconnectArcaeaDialog
-                        title: "Disconnect Account"
+                        title: qsTr("Disconnect Account")
                         parent: settingsWindow.contentItem
                         anchors.centerIn: parent
                         width: 300
@@ -813,7 +813,7 @@ Window {
                             anchors.margins: 20
                             
                             Text {
-                                text: "Disconnect Arcaea Online?"
+                                text: qsTr("Disconnect Arcaea Online?")
                                 wrapMode: Text.WordWrap
                                 width: parent.width
                                 color: Theme.textPrimary
@@ -824,7 +824,7 @@ Window {
                                 spacing: 10
                                 
                                 Basic.Button {
-                                    text: "Cancel"
+                                    text: qsTr("Cancel")
                                     onClicked: disconnectArcaeaDialog.close()
                                     background: Rectangle { color: Theme.bgButton; radius: 6 }
                                     contentItem: Text {
@@ -836,7 +836,7 @@ Window {
                                 }
                                 
                                 Basic.Button {
-                                    text: "Disconnect"
+                                    text: qsTr("Disconnect")
                                     onClicked: {
                                         if (settingsHandler) settingsHandler.disconnectArcaeaOnline()
                                         disconnectArcaeaDialog.close()
@@ -856,7 +856,7 @@ Window {
                     
                     Dialog {
                         id: disconnectGoogleDialog
-                        title: "Disconnect Account"
+                        title: qsTr("Disconnect Account")
                         parent: settingsWindow.contentItem
                         anchors.centerIn: parent
                         width: 300
@@ -876,7 +876,7 @@ Window {
                             anchors.margins: 20
                             
                             Text {
-                                text: "Disconnect Google Sheet?"
+                                text: qsTr("Disconnect Google Sheet?")
                                 wrapMode: Text.WordWrap
                                 width: parent.width
                                 color: Theme.textPrimary
@@ -887,7 +887,7 @@ Window {
                                 spacing: 10
                                 
                                 Basic.Button {
-                                    text: "Cancel"
+                                    text: qsTr("Cancel")
                                     onClicked: disconnectGoogleDialog.close()
                                     background: Rectangle { color: Theme.bgButton; radius: 6 }
                                     contentItem: Text {
@@ -899,7 +899,7 @@ Window {
                                 }
                                 
                                 Basic.Button {
-                                    text: "Disconnect"
+                                    text: qsTr("Disconnect")
                                     onClicked: {
                                         if (settingsHandler) settingsHandler.disconnectGoogleSheet()
                                         disconnectGoogleDialog.close()
@@ -921,7 +921,7 @@ Window {
 
                     // Database Management
                     // Arcaea Consultant Sheet Section
-                    Text { text: "Arcaea Consultant Sheet"; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Arcaea Consultant Sheet"); font.bold: true; color: Theme.textPrimary }
                     
                     // Sheet Management Card
                     Rectangle {
@@ -973,7 +973,7 @@ Window {
                                 id: bindSheetButton
                                 Layout.fillWidth: true
                                 visible: !sheetMgmtCard.hasBoundSheet && !sheetMgmtCard.isBinding
-                                text: "Bind Sheet"
+                                text: qsTr("Bind Sheet")
                                 onClicked: if (settingsHandler) settingsHandler.bindSheet()
                                 background: Rectangle {
                                     color: bindSheetButton.down ? Theme.browserBtnBgDown : Theme.browserDesc
@@ -999,16 +999,16 @@ Window {
                                     running: sheetMgmtCard.isBinding
                                 }
                                 Text {
-                                    text: "Opening Google Picker..."
+                                    text: qsTr("Opening Google Picker...")
                                     color: Theme.settingsTextMuted
                                     font.pixelSize: 12
                                     Layout.fillWidth: true
                                 }
                                 Basic.Button {
-                                    text: "Cancel"
+                                    text: qsTr("Cancel")
                                     onClicked: if (settingsHandler) settingsHandler.cancelBindSheet()
                                     background: Rectangle { color: Theme.bgButton; radius: 6 }
-                                    contentItem: Text { text: "Cancel"; color: Theme.textPrimary; font.pixelSize: 11; anchors.centerIn: parent }
+                                    contentItem: Text { text: qsTr("Cancel"); color: Theme.textPrimary; font.pixelSize: 11; anchors.centerIn: parent }
                                 }
                             }
                             
@@ -1047,7 +1047,7 @@ Window {
                                                 id: verRow1
                                                 anchors.centerIn: parent
                                                 spacing: 4
-                                                Text { text: "Sheet"; font.pixelSize: 11; color: Theme.googleTitle; font.bold: true }
+                                                Text { text: qsTr("Sheet"); font.pixelSize: 11; color: Theme.googleTitle; font.bold: true }
                                                 SpinnerIndicator {
                                                     implicitWidth: 11; implicitHeight: 11
                                                     lineWidth: 1.5
@@ -1092,10 +1092,10 @@ Window {
                                     
                                     // Open Sheet button
                                     Basic.Button {
-                                        text: "Open Sheet"
+                                        text: qsTr("Open Sheet")
                                         onClicked: if (settingsHandler) settingsHandler.openBoundSheet()
                                         background: Rectangle { color: Theme.btnOpenBg; radius: 4; border.color: Theme.btnOpenBorder }
-                                        contentItem: Text { text: "Open Sheet"; color: Theme.btnOpenText; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                        contentItem: Text { text: qsTr("Open Sheet"); color: Theme.btnOpenText; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                         implicitHeight: 26
                                     }
                                     
@@ -1136,7 +1136,7 @@ Window {
                                             running: sheetMgmtCard.isSending
                                         }
                                         Text {
-                                            text: sheetMgmtCard.isSending ? "Sending..." : "Send Data"
+                                            text: sheetMgmtCard.isSending ? qsTr("Sending...") : qsTr("Send Data")
                                             color: Theme.bgCard
                                             font.bold: true
                                             horizontalAlignment: Text.AlignHCenter
@@ -1149,9 +1149,9 @@ Window {
                                 // Last synced info
                                 Text {
                                     text: {
-                                        if (sheetMgmtCard.lastSynced <= 0) return "Last synced: Never"
+                                        if (sheetMgmtCard.lastSynced <= 0) return qsTr("Last synced: Never")
                                         var date = new Date(sheetMgmtCard.lastSynced * 1000)
-                                        return "Last synced: " + Qt.formatDateTime(date, "yyyy-MM-dd hh:mm")
+                                        return qsTr("Last synced: %1").arg(Qt.formatDateTime(date, "yyyy-MM-dd hh:mm"))
                                     }
                                     font.pixelSize: 11
                                     color: Theme.settingsTextMuted
@@ -1168,7 +1168,7 @@ Window {
                             
                             Text {
                                 anchors.centerIn: parent
-                                text: "Connect Google account first"
+                                text: qsTr("Connect Google account first")
                                 font.pixelSize: 12
                                 color: Theme.textLight
                                 font.italic: true
@@ -1205,7 +1205,7 @@ Window {
 
                         ThemedCheckBox {
                             id: showWebsiteShortcutCheckBox
-                            text: "Show Website Shortcut in Titlebar"
+                            text: qsTr("Show Website Shortcut in Titlebar")
                             enabled: titlebarLinkTargetGroup.isSheetReady
                             opacity: enabled ? 1.0 : 0.4
                             checked: settingsHandler ? settingsHandler.getShowTitlebarShortcut() : true
@@ -1228,32 +1228,32 @@ Window {
                             }
 
                             ThemedRadioButton {
-                                text: "Main"
+                                text: qsTr("Main")
                                 checked: titlebarLinkTargetGroup.currentTarget === "main"
                                 onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("main")
                             }
                             ThemedRadioButton {
-                                text: "PTT Analysis"
+                                text: qsTr("PTT Analysis")
                                 checked: titlebarLinkTargetGroup.currentTarget === "ptt_analysis"
                                 onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("ptt_analysis")
                             }
                             ThemedRadioButton {
-                                text: "Statistics"
+                                text: qsTr("Statistics")
                                 checked: titlebarLinkTargetGroup.currentTarget === "statistics"
                                 onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("statistics")
                             }
                             ThemedRadioButton {
-                                text: "Score"
+                                text: qsTr("Score")
                                 checked: titlebarLinkTargetGroup.currentTarget === "score"
                                 onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("score")
                             }
                             ThemedRadioButton {
-                                text: "CC Table"
+                                text: qsTr("CC Table")
                                 checked: titlebarLinkTargetGroup.currentTarget === "cc_table"
                                 onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("cc_table")
                             }
                             ThemedRadioButton {
-                                text: "Tools"
+                                text: qsTr("Tools")
                                 checked: titlebarLinkTargetGroup.currentTarget === "tools"
                                 onToggled: if (checked && settingsHandler) settingsHandler.setConsultantSheetTarget("tools")
                             }
@@ -1262,7 +1262,7 @@ Window {
                         ThemedCheckBox {
                             id: showSongHeaderShortcutCheckBox
                             Layout.topMargin: 4
-                            text: "Show Search Shortcut in Song Header"
+                            text: qsTr("Show Search Shortcut in Song Header")
                             enabled: titlebarLinkTargetGroup.isSheetReady
                             opacity: enabled ? 1.0 : 0.4
                             checked: settingsHandler ? settingsHandler.getShowSongHeaderShortcut() : true
@@ -1278,7 +1278,7 @@ Window {
 
                     // Database Management
                     Text {
-                        text: settingsHandler && settingsHandler.isSongsDbExisting ? "Song Database" : "Generate Song Database"
+                        text: settingsHandler && settingsHandler.isSongsDbExisting ? qsTr("Song Database") : qsTr("Generate Song Database")
                         font.bold: true; color: Theme.textPrimary
                     }
                     
@@ -1296,11 +1296,11 @@ Window {
                             Column {
                                 spacing: 2
                                 Text {
-                                    text: settingsHandler && settingsHandler.isSongsDbExisting ? "Update Song Database" : "Generate Song Database"
+                                    text: settingsHandler && settingsHandler.isSongsDbExisting ? qsTr("Update Song Database") : qsTr("Generate Song Database")
                                     font.bold: true; color: Theme.dbTitle
                                 }
                                 Text {
-                                    text: settingsHandler && settingsHandler.isSongsDbExisting ? "Rebuild song database from online sources" : "Generate song database from online sources"
+                                    text: settingsHandler && settingsHandler.isSongsDbExisting ? qsTr("Rebuild song database from online sources") : qsTr("Generate song database from online sources")
                                     font.pixelSize: 11; color: Theme.dbTitle
                                 }
                             }
@@ -1311,9 +1311,9 @@ Window {
                                 id: updateDbButton
                                 text: {
                                     if (settingsHandler && settingsHandler.isUpdatingSongDatabase()) {
-                                        return "Updating..."
+                                        return qsTr("Updating...")
                                     }
-                                    return settingsHandler && settingsHandler.isSongsDbExisting ? "Update" : "Generate"
+                                    return settingsHandler && settingsHandler.isSongsDbExisting ? qsTr("Update") : qsTr("Generate")
                                 }
                                 enabled: !settingsHandler || !settingsHandler.isUpdatingSongDatabase()
                                 onClicked: if (settingsHandler) settingsHandler.updateSongDatabase()
@@ -1339,7 +1339,7 @@ Window {
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
 
                     // Browser Setup
-                    Text { text: "Browser"; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Browser"); font.bold: true; color: Theme.textPrimary }
 
                     Rectangle {
                         id: browserSetupCard
@@ -1381,14 +1381,14 @@ Window {
                                 Column {
                                     spacing: 2
                                     Text {
-                                        text: browserSetupCard.installed ? "Chromium Installed" : "Chromium Not Installed"
+                                        text: browserSetupCard.installed ? qsTr("Chromium Installed") : qsTr("Chromium Not Installed")
                                         font.bold: true
                                         color: browserSetupCard.installed ? Theme.googleTitle : Theme.browserBtnBg
                                     }
                                     Text {
                                         text: browserSetupCard.installed
-                                            ? "Browser is ready for analysis"
-                                            : "Required for Arcaea Online analysis"
+                                            ? qsTr("Browser is ready for analysis")
+                                            : qsTr("Required for Arcaea Online analysis")
                                         font.pixelSize: 11
                                         color: browserSetupCard.installed ? Theme.browserDesc : Theme.browserBtnBg
                                     }
@@ -1399,8 +1399,8 @@ Window {
                                 Basic.Button {
                                     id: installBrowserBtn
                                     text: {
-                                        if (browserSetupCard.installing) return "Installing..."
-                                        return browserSetupCard.installed ? "Reinstall" : "Install"
+                                        if (browserSetupCard.installing) return qsTr("Installing...")
+                                        return browserSetupCard.installed ? qsTr("Reinstall") : qsTr("Install")
                                     }
                                     enabled: !browserSetupCard.installing
                                     onClicked: if (settingsHandler) settingsHandler.installBrowser()
@@ -1445,7 +1445,7 @@ Window {
                             RowLayout {
                                 spacing: 6
                                 Text { 
-                                    text: "Play Count Analyze Mode"
+                                    text: qsTr("Play Count Analyze Mode")
                                     font.bold: true
                                     color: Theme.textPrimary 
                                 }
@@ -1469,9 +1469,9 @@ Window {
                                         y: -10
                                         
                                         contentItem: Text {
-                                            text: "Arcaea Online resets 'Yearly Play Count' data annually on Jan 1st (00:00 GMT).\n\n" +
-                                                  "Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.\n" +
-                                                  "This is useful for archiving your complete yearly statistics before the reset."
+                                            text: qsTr("Arcaea Online resets 'Yearly Play Count' data annually on Jan 1st (00:00 GMT).\n\n") +
+                                                  qsTr("Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.\n") +
+                                                  qsTr("This is useful for archiving your complete yearly statistics before the reset.")
                                             font.pixelSize: 12
                                             color: Theme.bgCard
                                             wrapMode: Text.WordWrap
@@ -1539,17 +1539,35 @@ Window {
                     // Language
                     ColumnLayout {
                         spacing: 8
-                        Text { text: "Language"; font.bold: true; color: Theme.textPrimary }
+                        Text { text: qsTr("Language"); font.bold: true; color: Theme.textPrimary }
                         RowLayout {
                             spacing: 10
-                            Text { text: "Song Title:"; color: Theme.textPrimary }
+                            Text { text: qsTr("Interface:"); color: Theme.textPrimary }
+                            ThemedComboBox {
+                                id: uiLanguageCombo
+                                // Language names are written in their own language and never translated.
+                                readonly property var languageOptions: [
+                                    { value: "en", label: "English" },
+                                    { value: "ko", label: "한국어" }
+                                ]
+                                optionLabels: languageOptions.map(function(o) { return o.label })
+                                optionValues: languageOptions.map(function(o) { return o.value })
+                                selectedValue: settingsHandler ? settingsHandler.getUiLanguage() : "en"
+                                onOptionSelected: function(value) {
+                                    if (settingsHandler) settingsHandler.setUiLanguage(value)
+                                }
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Text { text: qsTr("Song Title:"); color: Theme.textPrimary }
                             ThemedRadioButton {
-                                text: "en"
+                                text: "English"
                                 checked: settingsHandler ? settingsHandler.getSongTitleLanguage() === 'en' : true
                                 onToggled: if (checked && settingsHandler) settingsHandler.setSongTitleLanguage('en')
                             }
                             ThemedRadioButton {
-                                text: "jp"
+                                text: "日本語"
                                 checked: settingsHandler ? settingsHandler.getSongTitleLanguage() === 'jp' : false
                                 onToggled: if (checked && settingsHandler) settingsHandler.setSongTitleLanguage('jp')
                             }
@@ -1562,8 +1580,8 @@ Window {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 8
-                        Text { text: "Cache Path"; font.bold: true; color: Theme.textPrimary }
-                        Text { text: "Location where scores and images are stored"; font.pixelSize: 12; color: Theme.textMuted }
+                        Text { text: qsTr("Cache Path"); font.bold: true; color: Theme.textPrimary }
+                        Text { text: qsTr("Location where scores and images are stored"); font.pixelSize: 12; color: Theme.textMuted }
                         
                         RowLayout {
                             Layout.fillWidth: true
@@ -1599,7 +1617,7 @@ Window {
                                     UiIcon { anchors.centerIn: parent; name: "folder_open"; size: 16; color: Theme.textPrimary }
                                 }
                                 onClicked: if (settingsHandler) settingsHandler.openCacheFolder()
-                                Basic.ToolTip { text: "Open folder"; visible: parent.hovered }
+                                Basic.ToolTip { text: qsTr("Open folder"); visible: parent.hovered }
                             }
                             
                             // Change folder button
@@ -1610,17 +1628,17 @@ Window {
                                     UiIcon { anchors.centerIn: parent; name: "folder_pen"; size: 16; color: Theme.textPrimary }
                                 }
                                 onClicked: folderDialog.open()
-                                Basic.ToolTip { text: "Change folder"; visible: parent.hovered }
+                                Basic.ToolTip { text: qsTr("Change folder"); visible: parent.hovered }
                             }
                         }
                     }
 
                     FolderDialog {
                         id: folderDialog
-                        title: "Select Cache Directory"
+                        title: qsTr("Select Cache Directory")
                         onAccepted: {
                             settingsWindow.pendingCachePath = folderDialog.selectedFolder
-                            settingsWindow.cachePathModeHelpText = "Hover over an option to see details."
+                            settingsWindow.cachePathModeHelpText = qsTr("Hover over an option to see details.")
                             cachePathModeDialog.open()
                         }
                         onRejected: {
@@ -1644,16 +1662,16 @@ Window {
                     anchors.margins: 30
                     spacing: 24
 
-                    Text { text: "Statistics"; font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
+                    Text { text: qsTr("Statistics"); font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
 
                     // Best Potential Mark
                     ColumnLayout {
                         spacing: 8
-                        Text { text: "Best Potential Mark"; font.bold: true; color: Theme.textPrimary }
+                        Text { text: qsTr("Best Potential Mark"); font.bold: true; color: Theme.textPrimary }
                         RowLayout {
                             spacing: 10
                             ThemedRadioButton {
-                                text: "None"
+                                text: qsTr("None")
                                 checked: settingsHandler ? settingsHandler.getBestPotentialMark() === 'none' : true
                                 onToggled: if (checked && settingsHandler) settingsHandler.setBestPotentialMark('none')
                             }
@@ -1678,7 +1696,7 @@ Window {
                                 onToggled: if (checked && settingsHandler) settingsHandler.setBestPotentialMark('100')
                             }
                             ThemedRadioButton {
-                                text: "All"
+                                text: qsTr("All")
                                 checked: settingsHandler ? settingsHandler.getBestPotentialMark() === 'all' : false
                                 onToggled: if (checked && settingsHandler) settingsHandler.setBestPotentialMark('all')
                             }
@@ -1743,25 +1761,25 @@ Window {
                             gridPercentPmScoreRadio.checked = (opt === "percent_pm")
                         }
 
-                        Text { text: "Grid Score Display"; font.bold: true; color: Theme.textPrimary }
+                        Text { text: qsTr("Grid Score Display"); font.bold: true; color: Theme.textPrimary }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 6
                             ThemedRadioButton {
                                 id: gridStandardScoreRadio
-                                text: "Standard Score (9,985,420)"
+                                text: qsTr("Standard Score (9,985,420)")
                                 checked: gridScoreDisplaySection.getEffectiveGridScoreOption() === "score"
                                 onToggled: if (checked) gridScoreDisplaySection.applyGridScoreOption("score")
                             }
                             ThemedRadioButton {
                                 id: gridPercentScoreRadio
-                                text: "Percentage (99.85)"
+                                text: qsTr("Percentage (99.85)")
                                 checked: gridScoreDisplaySection.getEffectiveGridScoreOption() === "percent"
                                 onToggled: if (checked) gridScoreDisplaySection.applyGridScoreOption("percent")
                             }
                             ThemedRadioButton {
                                 id: gridPercentPmScoreRadio
-                                text: "Percentage + PM detail (MAX / -N)"
+                                text: qsTr("Percentage + PM detail (MAX / -N)")
                                 checked: gridScoreDisplaySection.getEffectiveGridScoreOption() === "percent_pm"
                                 onToggled: if (checked) gridScoreDisplaySection.applyGridScoreOption("percent_pm")
                             }
@@ -1788,24 +1806,24 @@ Window {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 8
-                        Text { text: "Pack Classification Mode"; font.bold: true; color: Theme.textPrimary }
+                        Text { text: qsTr("Pack Classification Mode"); font.bold: true; color: Theme.textPrimary }
                         RowLayout {
                             spacing: 10
                             ThemedRadioButton {
                                 id: strictRadio
-                                text: "Strict"
+                                text: qsTr("Strict")
                                 checked: settingsHandler ? settingsHandler.getPackClassificationMode() === 'strict' : true
                                 onToggled: if (checked && settingsHandler) settingsHandler.setPackClassificationMode('strict')
                             }
                             ThemedRadioButton {
                                 id: conceptualRadio
-                                text: "Conceptual"
+                                text: qsTr("Conceptual")
                                 checked: settingsHandler ? settingsHandler.getPackClassificationMode() === 'conceptual' : false
                                 onToggled: if (checked && settingsHandler) settingsHandler.setPackClassificationMode('conceptual')
                             }
                         }
                         Text {
-                            text: "Strict maintains separate packs. Conceptual merges append and associated songs into main packs."
+                            text: qsTr("Strict maintains separate packs. Conceptual merges append and associated songs into main packs.")
                             font.pixelSize: 12
                             color: Theme.textMuted
                             wrapMode: Text.WordWrap
@@ -1829,10 +1847,10 @@ Window {
                         Layout.fillWidth: true
                         spacing: 8
 
-                        Text { text: "Excluded Packs"; font.bold: true; color: Theme.textPrimary }
+                        Text { text: qsTr("Excluded Packs"); font.bold: true; color: Theme.textPrimary }
 
                         Text {
-                            text: "Songs belonging to excluded packs will be hidden from the Statistics tab."
+                            text: qsTr("Songs belonging to excluded packs will be hidden from the Statistics tab.")
                             font.pixelSize: 12
                             color: Theme.textMuted
                             wrapMode: Text.WordWrap
@@ -2015,7 +2033,7 @@ Window {
                                         }
 
                                         Text {
-                                            text: "Add pack to exclude..."
+                                            text: qsTr("Add pack to exclude...")
                                             color: Theme.textMuted
                                             font.pixelSize: 13
                                             Layout.fillWidth: true
@@ -2125,7 +2143,7 @@ Window {
                                             onTextChanged: packDropdownPopup.filterText = text
 
                                             Text {
-                                                text: "Search pack..."
+                                                text: qsTr("Search pack...")
                                                 color: Theme.textMuted
                                                 font.pixelSize: 12
                                                 visible: !dropdownSearchField.text && !dropdownSearchField.activeFocus
@@ -2194,7 +2212,7 @@ Window {
                                     Text {
                                         anchors.centerIn: parent
                                         visible: packDropdownPopup.filteredAvailableList.length === 0
-                                        text: packDropdownPopup.availableList.length === 0 ? "No packs available" : "No matching packs"
+                                        text: packDropdownPopup.availableList.length === 0 ? qsTr("No packs available") : qsTr("No matching packs")
                                         font.pixelSize: 11
                                         color: Theme.textMuted
                                     }
@@ -2223,7 +2241,7 @@ Window {
                     anchors.margins: 30
                     spacing: 24
 
-                    Text { text: "Profile"; font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
+                    Text { text: qsTr("Profile"); font.bold: true; font.pixelSize: 18; color: Theme.textPrimary }
 
                     // Profile Actions & Image (Moved)
                     RowLayout {
@@ -2256,7 +2274,7 @@ Window {
                             
                             Text {
                                 anchors.centerIn: parent
-                                text: "No\nImg"
+                                text: qsTr("No\nImg")
                                 font.pixelSize: 10
                                 horizontalAlignment: Text.AlignHCenter
                                 visible: profileImageSettings.status !== Image.Ready
@@ -2338,7 +2356,7 @@ Window {
                                 spacing: 2
                                 
                                 Text {
-                                    text: profileInfoLayout.profileData.name || "Unknown"
+                                    text: profileInfoLayout.profileData.name || qsTr("Unknown")
                                     font.pixelSize: 18
                                     font.bold: true
                                     color: Theme.textPrimary
@@ -2346,12 +2364,12 @@ Window {
                                 RowLayout {
                                     spacing: 12
                                     Text {
-                                        text: "ID: " + (profileInfoLayout.profileData.user_code || "Unknown")
+                                        text: qsTr("ID: %1").arg(profileInfoLayout.profileData.user_code || qsTr("Unknown"))
                                         font.pixelSize: 13
                                         color: Theme.textSecondary
                                     }
                                     Text {
-                                        text: "PTT: " + (profileInfoLayout.profileData.rating !== undefined && profileInfoLayout.profileData.rating >= 0 ? (profileInfoLayout.profileData.rating / 1000).toFixed(3) : "-")
+                                        text: qsTr("PTT: %1").arg(profileInfoLayout.profileData.rating !== undefined && profileInfoLayout.profileData.rating >= 0 ? (profileInfoLayout.profileData.rating / 1000).toFixed(3) : "-")
                                         font.pixelSize: 13
                                         color: Theme.textSecondary
                                     }
@@ -2376,7 +2394,7 @@ Window {
                                         selectByMouse: true
                                         
                                         Text {
-                                            text: "Write a short description (max 120 chars)..."
+                                            text: qsTr("Write a short description (max 120 chars)...")
                                             color: Theme.textFaint
                                             font.pixelSize: 13
                                             visible: !profileDescArea.text
@@ -2405,8 +2423,8 @@ Window {
                         
                         FileDialog {
                             id: fileDialog
-                            title: "Select Profile Image"
-                            nameFilters: ["Image files (*.png *.jpg *.jpeg *.webp)"]
+                            title: qsTr("Select Profile Image")
+                            nameFilters: [qsTr("Image files (*.png *.jpg *.jpeg *.webp)")]
                             onAccepted: if (settingsHandler) settingsHandler.setProfileImage(fileDialog.selectedFile)
                         }
                     }
@@ -2414,35 +2432,35 @@ Window {
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
 
                     // Privacy Options
-                    Text { text: "Privacy"; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Privacy"); font.bold: true; color: Theme.textPrimary }
                     ColumnLayout {
                         spacing: 10
                         RowLayout {
                             spacing: 30
                             ThemedCheckBox {
-                                text: "Show Name"
+                                text: qsTr("Show Name")
                                 checked: settingsHandler ? settingsHandler.getShowName() : true
                                 onCheckedChanged: if (settingsHandler) settingsHandler.setShowName(checked)
                             }
                             ThemedCheckBox {
-                                text: "Show Friend Code"
+                                text: qsTr("Show Friend Code")
                                 checked: settingsHandler ? settingsHandler.getShowFriendCode() : false
                                 onCheckedChanged: if (settingsHandler) settingsHandler.setShowFriendCode(checked)
                             }
                             ThemedCheckBox {
-                                text: "Show Potential"
+                                text: qsTr("Show Potential")
                                 checked: settingsHandler ? settingsHandler.getShowPotential() : false
                                 onCheckedChanged: if (settingsHandler) settingsHandler.setShowPotential(checked)
                             }
                         }
                         ThemedCheckBox {
-                            text: "Show Description"
+                            text: qsTr("Show Description")
                             checked: settingsHandler ? settingsHandler.getShowDescription() : true
                             onCheckedChanged: if (settingsHandler) settingsHandler.setShowDescription(checked)
                         }
                         ThemedCheckBox {
                             id: showPlayCountTimeCheckBox
-                            text: "Show Play Count & Play Time"
+                            text: qsTr("Show Play Count & Play Time")
                             checked: settingsHandler ? settingsHandler.getShowPlayCountTime() : true
                             onCheckedChanged: if (settingsHandler) settingsHandler.setShowPlayCountTime(checked)
                         }
@@ -2507,7 +2525,6 @@ Window {
                             function updateAllState() {
                                 if (isOff) {
                                     playStatsAllCheck.checkState = Qt.Unchecked
-                                    playStatsAllCheck.text = "Off"
                                 } else {
                                     var count =
                                         (pstChecked ? 1 : 0) +
@@ -2517,10 +2534,8 @@ Window {
                                         (bydChecked ? 1 : 0)
                                     if (count === 0) {
                                         playStatsAllCheck.checkState = Qt.Unchecked
-                                        playStatsAllCheck.text = "Off"
                                     } else {
                                         playStatsAllCheck.checkState = (count === 5) ? Qt.Checked : Qt.PartiallyChecked
-                                        playStatsAllCheck.text = "On"
                                     }
                                 }
                             }
@@ -2528,11 +2543,12 @@ Window {
                             Component.onCompleted: loadFromConfig()
 
                             spacing: 10
-                            Text { text: "Difficulty Filter:"; color: Theme.textPrimary }
+                            Text { text: qsTr("Difficulty Filter:"); color: Theme.textPrimary }
 
                             ThemedCheckBox {
                                 id: playStatsAllCheck
-                                text: "On"
+                                // Bound (not assigned) so a live language switch re-translates it.
+                                text: checkState === Qt.Unchecked ? qsTr("Off") : qsTr("On")
                                 tristate: true
                                 onClicked: {
                                     if (playStatsDiffFilterRow.isOff) {
@@ -2620,7 +2636,7 @@ Window {
                         }
                         
                         ThemedCheckBox {
-                            text: "Show Play Count in Most Played"
+                            text: qsTr("Show Play Count in Most Played")
                             checked: settingsHandler ? settingsHandler.getShowPlayCountMostPlayed() : true
                             onCheckedChanged: if (settingsHandler) settingsHandler.setShowPlayCountMostPlayed(checked)
                         }
@@ -2629,7 +2645,7 @@ Window {
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
                     
                     // Most Played Order
-                    Text { text: "Most Played Order"; font.bold: true; color: Theme.textPrimary }
+                    Text { text: qsTr("Most Played Order"); font.bold: true; color: Theme.textPrimary }
                     
                     ColumnLayout {
                         spacing: 15
@@ -2637,14 +2653,14 @@ Window {
                         // Grouping Criteria
                         RowLayout {
                             spacing: 10
-                            Text { text: "Grouping Criteria:"; color: Theme.textPrimary }
+                            Text { text: qsTr("Grouping Criteria:"); color: Theme.textPrimary }
                             ThemedRadioButton {
-                                text: "By Song"
+                                text: qsTr("By Song")
                                 checked: settingsHandler ? settingsHandler.getGroupingCriteria() === 'song' : true
                                 onToggled: if(checked && settingsHandler) settingsHandler.setGroupingCriteria('song')
                             }
                             ThemedRadioButton {
-                                text: "By Chart"
+                                text: qsTr("By Chart")
                                 checked: settingsHandler ? settingsHandler.getGroupingCriteria() === 'chart' : false
                                 onToggled: if(checked && settingsHandler) settingsHandler.setGroupingCriteria('chart')
                             }
@@ -2715,12 +2731,12 @@ Window {
                             Component.onCompleted: loadFromConfig()
 
                             spacing: 10
-                            Text { text: "Difficulty Filter:"; color: Theme.textPrimary }
+                            Text { text: qsTr("Difficulty Filter:"); color: Theme.textPrimary }
 
                             // All 체크박스: pst/prs/ftr/etr/byd 상태에 따라 삼진(check / partial / unchecked)
                             ThemedCheckBox {
                                 id: allCheck
-                                text: "All"
+                                text: qsTr("All")
                                 tristate: true
                                 onClicked: {
                                     // 현재 개별 난이도 상태 기준으로 토글:
@@ -2792,14 +2808,14 @@ Window {
                         // Aggregation scope (Most Played count: total vs this year)
                         RowLayout {
                             spacing: 10
-                            Text { text: "Aggregation Scope:"; color: Theme.textPrimary }
+                            Text { text: qsTr("Aggregation Scope:"); color: Theme.textPrimary }
                             ThemedRadioButton {
-                                text: "Total plays"
+                                text: qsTr("Total plays")
                                 checked: settingsHandler ? settingsHandler.getMostPlayedScope() === 'total' : true
                                 onToggled: if(checked && settingsHandler) settingsHandler.setMostPlayedScope('total')
                             }
                             ThemedRadioButton {
-                                text: "This year plays"
+                                text: qsTr("This year plays")
                                 checked: settingsHandler ? settingsHandler.getMostPlayedScope() === 'this_year' : false
                                 onToggled: if(checked && settingsHandler) settingsHandler.setMostPlayedScope('this_year')
                             }

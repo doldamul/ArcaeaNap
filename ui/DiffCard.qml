@@ -39,6 +39,26 @@ Rectangle {
     property bool hardBpm: false      // Consultant Sheet: hard speed change flag
     property string clearTypeText: ""  // Pre-computed clear type full text from Python
     property string clearTypeAbbr: ""  // Pre-computed clear type abbreviation from Python
+
+    function translatedClearFull(ct, fallback) {
+        if (ct === 0) return qsTr("Track Lost", "clearFull")
+        if (ct === 4) return qsTr("Easy Clear", "clearFull")
+        if (ct === 1) return qsTr("Track Complete", "clearFull")
+        if (ct === 5) return qsTr("Hard Clear", "clearFull")
+        if (ct === 2) return qsTr("Full Recall", "clearFull")
+        if (ct === 3) return qsTr("Pure Memory", "clearFull")
+        return fallback
+    }
+
+    function translatedClearAbbr(ct, fallback) {
+        if (ct === 0) return qsTr("Lost", "clearAbbr")
+        if (ct === 4) return qsTr("E. Clear", "clearAbbr")
+        if (ct === 1) return qsTr("N. Clear", "clearAbbr")
+        if (ct === 5) return qsTr("H. Clear", "clearAbbr")
+        if (ct === 2) return qsTr("FR", "clearAbbr")
+        if (ct === 3) return qsTr("PM", "clearAbbr")
+        return fallback
+    }
     property int bestPotentialRank: 0
     property bool isBest10: false
     property bool isFavorite: false
@@ -164,7 +184,7 @@ Rectangle {
             // Metrics for Clear Text (Regular 10px)
             TextMetrics {
                 id: clearTextMeasure
-                text: clearTypeText
+                text: diffCardRoot.translatedClearFull(clearType, clearTypeText)
                 font.pixelSize: 10
             }
 
@@ -175,7 +195,7 @@ Rectangle {
                 property real safetyPadding: 25
                 property bool performAbbreviation: (titleMetrics.width + safetyPadding + clearTextMeasure.width) > headerRow.width
                 
-                text: performAbbreviation ? clearTypeAbbr : clearTypeText
+                text: performAbbreviation ? diffCardRoot.translatedClearAbbr(clearType, clearTypeAbbr) : diffCardRoot.translatedClearFull(clearType, clearTypeText)
                 color: Theme.textSecondary; font.pixelSize: 10
                 visible: hasScore 
                 
@@ -203,7 +223,7 @@ Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
                     Text { 
-                        text: shinyWrapper.width < 50 ? "S-BP" : "Shiny"
+                        text: shinyWrapper.width < 50 ? qsTr("S-BP", "diffCardAbbr") : qsTr("Shiny")
                         font.pixelSize: 10; color: Theme.textSecondary
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
@@ -244,7 +264,7 @@ Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
                     Text { 
-                        text: perceivedWrapper.width < 50 ? "P-BP" : "Perceived"
+                        text: perceivedWrapper.width < 50 ? qsTr("P-BP", "diffCardAbbr") : qsTr("Perceived")
                         font.pixelSize: 10; color: Theme.textSecondary
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
@@ -279,7 +299,7 @@ Rectangle {
 
                 Text {
                     id: bestLabel
-                    text: "BEST "
+                    text: qsTr("BEST ")
                     font.bold: true
                     font.pixelSize: 11
                     color: (isBest10 && bestPotentialRank > 0) ? Theme.bestPotential10Mark : Theme.bestPotentialMark
@@ -306,21 +326,21 @@ Rectangle {
             rowSpacing: 6
             columnSpacing: 10
             
-            Text { text: "Pure"; color: Theme.textSecondary; font.pixelSize: 12 }
+            Text { text: qsTr("Pure"); color: Theme.textSecondary; font.pixelSize: 12 }
             Text { 
                 text: hasScore ? pure + (shinyPure > 0 ? " (" + shinyPure + ")" : "") : "-"
                 color: Theme.textPrimary; font.bold: true; font.pixelSize: 12
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignRight
             }
             
-            Text { text: "Far"; color: Theme.textSecondary; font.pixelSize: 12 }
+            Text { text: qsTr("Far"); color: Theme.textSecondary; font.pixelSize: 12 }
             Text { 
                 text: hasScore ? far.toString() : "-"
                 color: Theme.scoreFar; font.bold: true; font.pixelSize: 12
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignRight
             }
             
-            Text { text: "Lost"; color: Theme.textSecondary; font.pixelSize: 12 }
+            Text { text: qsTr("Lost"); color: Theme.textSecondary; font.pixelSize: 12 }
             Text { 
                 text: hasScore ? lost.toString() : "-"
                 color: Theme.scoreLost; font.bold: true; font.pixelSize: 12
@@ -338,7 +358,7 @@ Rectangle {
             }
             
             // Potential Value
-            Text { text: "Potential"; color: Theme.textSecondary; font.pixelSize: 12 }
+            Text { text: qsTr("Potential"); color: Theme.textSecondary; font.pixelSize: 12 }
             Text {
                 text: (potential !== null && hasScore)
                       ? (Math.floor(potential * 10000 + 1e-6) / 10000).toFixed(4)
@@ -414,8 +434,8 @@ Rectangle {
                         delay: 300
                         contentItem: Column {
                             spacing: 2
-                            Text { text: "Trap"; color: Theme.textTitle; font.bold: true; font.pixelSize: 12 }
-                            Text { text: "Flagged in Consultant Sheet"; color: Theme.textSecondary; font.pixelSize: 10 }
+                            Text { text: qsTr("Trap"); color: Theme.textTitle; font.bold: true; font.pixelSize: 12 }
+                            Text { text: qsTr("Flagged in Consultant Sheet"); color: Theme.textSecondary; font.pixelSize: 10 }
                         }
                         background: Rectangle { color: Theme.bgHover; radius: 6 }
                     }
@@ -439,8 +459,8 @@ Rectangle {
                         delay: 300
                         contentItem: Column {
                             spacing: 2
-                            Text { text: "Individual"; color: Theme.textTitle; font.bold: true; font.pixelSize: 12 }
-                            Text { text: "Flagged in Consultant Sheet"; color: Theme.textSecondary; font.pixelSize: 10 }
+                            Text { text: qsTr("Individual"); color: Theme.textTitle; font.bold: true; font.pixelSize: 12 }
+                            Text { text: qsTr("Flagged in Consultant Sheet"); color: Theme.textSecondary; font.pixelSize: 10 }
                         }
                         background: Rectangle { color: Theme.bgHover; radius: 6 }
                     }
@@ -464,8 +484,8 @@ Rectangle {
                         delay: 300
                         contentItem: Column {
                             spacing: 2
-                            Text { text: "Hard Speed Change"; color: Theme.textTitle; font.bold: true; font.pixelSize: 12 }
-                            Text { text: "Flagged in Consultant Sheet"; color: Theme.textSecondary; font.pixelSize: 10 }
+                            Text { text: qsTr("Hard Speed Change"); color: Theme.textTitle; font.bold: true; font.pixelSize: 12 }
+                            Text { text: qsTr("Flagged in Consultant Sheet"); color: Theme.textSecondary; font.pixelSize: 10 }
                         }
                         background: Rectangle { color: Theme.bgHover; radius: 6 }
                     }
@@ -478,7 +498,7 @@ Rectangle {
             Text {
                 text: {
                     if (playCount <= 0) return "-"
-                    return playCount + " plays"
+                    return qsTr("%n plays", "", playCount)
                 }
                 color: Theme.textSecondary
                 font.pixelSize: 12

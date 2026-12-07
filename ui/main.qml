@@ -64,7 +64,9 @@ ApplicationWindow {
         return baseUiFontFamily
     }
 
-    font.family: baseUiFontFamily
+    // Do not set `font.family` on ApplicationWindow: assigning a single family string
+    // drops the fallback font list ([base UI font, Pretendard JP]) configured on QGuiApplication.font(),
+    // which Controls inherit from the window.
 
     function showWindow(targetWindow) {
         if (!targetWindow) {
@@ -290,7 +292,7 @@ ApplicationWindow {
                 }
                 Text {
                     visible: window.width >= 800
-                    text: "New update available"
+                    text: qsTr("New update available")
                     color: Theme.accent
                     font.bold: true
                     font.pixelSize: 13
@@ -435,12 +437,13 @@ ApplicationWindow {
                     
                     Repeater {
                         id: tabRepeater
-                        model: ListModel {
-                            ListElement { name: "Home" }
-                            ListElement { name: "Analyze" }
-                            ListElement { name: "Statistics" }
-                        }
-                        
+                        model: [qsTr("Home"), qsTr("Analyze"), qsTr("Statistics")]
+                        // itemAt() is not notifiable: bump a revision whenever delegates are
+                        // (re)created (startup, language switch rebuilds the model) so slidingBar re-resolves.
+                        property int itemsRevision: 0
+                        onItemAdded: itemsRevision++
+                        onItemRemoved: itemsRevision++
+
                         delegate: Item {
                             id: tabBtn
                             width: tabText.implicitWidth
@@ -472,7 +475,7 @@ ApplicationWindow {
 
                             Text {
                                 id: tabText
-                                text: name
+                                text: modelData
                                 anchors.centerIn: parent
                                 anchors.verticalCenterOffset: parent.isActive ? -2 : 0
                                 scale: parent.isActive ? 1.15 : 1.0
@@ -496,7 +499,7 @@ ApplicationWindow {
                     color: Theme.accent
                     y: 50 
                     
-                    property Item activeItem: tabRepeater.itemAt(window.currentTab)
+                    property Item activeItem: tabRepeater.itemsRevision >= 0 ? tabRepeater.itemAt(window.currentTab) : null
                     x: activeItem ? (activeItem.x + (activeItem.width - width) / 2) : 0
 
                     Behavior on x {
@@ -837,6 +840,12 @@ ApplicationWindow {
                 statisticsHandler.refreshData()
             }
         }
+        function onUiLanguageChanged() {
+            // Grid tier titles / list values are built in Python with the active translator.
+            if (statisticsHandler) {
+                statisticsHandler.refreshData()
+            }
+        }
     }
 
     // --- Song Database Update Modal (ApplicationModal blocks all windows) ---
@@ -844,7 +853,7 @@ ApplicationWindow {
         id: songDbUpdateModal
         modality: Qt.ApplicationModal
         flags: Qt.Dialog | Qt.CustomizeWindowHint | Qt.WindowTitleHint
-        title: "Updating Song Database"
+        title: qsTr("Updating Song Database")
         width: 350
         height: 160
         minimumWidth: 350
@@ -864,7 +873,7 @@ ApplicationWindow {
             }
 
             Text {
-                text: "Updating song database..."
+                text: qsTr("Updating song database...")
                 font.pixelSize: 15
                 font.bold: true
                 color: Theme.textPrimary
@@ -872,7 +881,7 @@ ApplicationWindow {
             }
 
             Text {
-                text: "This may take a minute."
+                text: qsTr("This may take a minute.")
                 font.pixelSize: 12
                 color: Theme.textMuted
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -905,7 +914,7 @@ ApplicationWindow {
             spacing: 12
 
             Text {
-                text: "Update Failed"
+                text: qsTr("Update Failed")
                 font.bold: true
                 font.pixelSize: 16
                 color: Theme.statusOff
@@ -919,7 +928,7 @@ ApplicationWindow {
             }
 
             Basic.Button {
-                text: "OK"
+                text: qsTr("OK")
                 anchors.right: parent.right
                 onClicked: songDbErrorPopup.close()
                 background: Rectangle { color: Theme.bgButton; radius: 6 }
@@ -942,7 +951,7 @@ ApplicationWindow {
         focus: true
         closePolicy: Popup.NoAutoClose // 수동 조작으로만 닫히게 설정
 
-        property string helpText: "Hover over an option to see details."
+        property string helpText: qsTr("Hover over an option to see details.")
         // true: songs.db는 있으나 구 스키마 — 업데이트 안내(재구축 전까지 기존 데이터로 동작)
         property bool outdated: false
 
@@ -961,7 +970,7 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
-                text: dbMissingPopup.outdated ? "Song Database Update Required" : "Song Database Missing"
+                text: dbMissingPopup.outdated ? qsTr("Song Database Update Required") : qsTr("Song Database Missing")
                 font.bold: true
                 font.pixelSize: 18
                 color: Theme.textPrimary
@@ -971,8 +980,8 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 text: dbMissingPopup.outdated
-                      ? "Your song database uses an older format. Rebuild it to fix song matching. Your current data keeps working until then."
-                      : "songs.db is required to show your song data. Generate it now (this may take a few minutes)."
+                      ? qsTr("Your song database uses an older format. Rebuild it to fix song matching. Your current data keeps working until then.")
+                      : qsTr("songs.db is required to show your song data. Generate it now (this may take a few minutes).")
                 wrapMode: Text.WordWrap
                 color: Theme.textSecondary
                 horizontalAlignment: Text.AlignHCenter
@@ -995,15 +1004,15 @@ ApplicationWindow {
                 Basic.Button {
                     id: generateNowBtn
                     Layout.fillWidth: true
-                    text: dbMissingPopup.outdated ? "Rebuild Now" : "Generate Now"
+                    text: dbMissingPopup.outdated ? qsTr("Rebuild Now") : qsTr("Generate Now")
                     hoverEnabled: true
                     onHoveredChanged: {
                         if (hovered) {
                             dbMissingPopup.helpText = dbMissingPopup.outdated
-                                ? "Rebuild songs.db in the new format now. This may take a few minutes."
-                                : "Start generating songs.db now. This may take a few minutes."
+                                ? qsTr("Rebuild songs.db in the new format now. This may take a few minutes.")
+                                : qsTr("Start generating songs.db now. This may take a few minutes.")
                         } else if (!generateLaterBtn.hovered) {
-                            dbMissingPopup.helpText = "Hover over an option to see details."
+                            dbMissingPopup.helpText = qsTr("Hover over an option to see details.")
                         }
                     }
                     onClicked: {
@@ -1024,15 +1033,15 @@ ApplicationWindow {
                 Basic.Button {
                     id: generateLaterBtn
                     Layout.fillWidth: true
-                    text: dbMissingPopup.outdated ? "Later" : "Generate Later"
+                    text: dbMissingPopup.outdated ? qsTr("Later") : qsTr("Generate Later")
                     hoverEnabled: true
                     onHoveredChanged: {
                         if (hovered) {
                             dbMissingPopup.helpText = dbMissingPopup.outdated
-                                ? "Keep using the current data. You can rebuild it later in the Settings tab."
-                                : "Skip for now. You can generate it later in the Settings tab."
+                                ? qsTr("Keep using the current data. You can rebuild it later in the Settings tab.")
+                                : qsTr("Skip for now. You can generate it later in the Settings tab.")
                         } else if (!generateNowBtn.hovered) {
-                            dbMissingPopup.helpText = "Hover over an option to see details."
+                            dbMissingPopup.helpText = qsTr("Hover over an option to see details.")
                         }
                     }
                     onClicked: {
@@ -1245,7 +1254,7 @@ ApplicationWindow {
             }
             
             Text {
-                text: "Loading song data..."
+                text: qsTr("Loading song data...")
                 color: Theme.overlayText
                 font.pixelSize: 24
                 font.bold: true

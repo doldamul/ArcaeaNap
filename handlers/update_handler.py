@@ -14,6 +14,7 @@ from PyQt6.QtCore import QObject, pyqtSlot, pyqtSignal, pyqtProperty
 from services import installer
 from services import update_service
 from utils import app_build_info
+from utils.app_language import fill_args
 
 
 def _quit_app() -> None:
@@ -114,7 +115,7 @@ class UpdateHandler(QObject):
         self._bps = 0
         self._last_emit_pct = -1
         self._last_emit_t = 0.0
-        self._set_state("downloading", message="Downloading…")
+        self._set_state("downloading", message=self.tr("Downloading…"))
         self._thread = threading.Thread(target=self._run_download, daemon=True)
         self._thread.start()
 
@@ -141,7 +142,7 @@ class UpdateHandler(QObject):
         if not getattr(sys, "frozen", False):
             # dev(비-frozen): 설치 대상이 파이썬 인터프리터 위치가 되어 위험 → 실행 거부.
             self._set_state("downloaded",
-                            message="In-app install isn't supported in dev builds (release builds only).")
+                            message=self.tr("In-app install isn't supported in dev builds (release builds only)."))
             return
         try:
             installer.diag_log(f"installUpdate start: platform={sys.platform} zip={self._downloaded_path}")
@@ -172,9 +173,9 @@ class UpdateHandler(QObject):
                 pass
         except Exception as e:  # 해제/탐색/기동 실패 (교체 자체는 앱 종료 후 헬퍼 책임)
             installer.diag_log(f"installUpdate FAILED before quit: {e!r}")
-            self._set_state("error", message=f"Couldn't start the install: {e}")
+            self._set_state("error", message=fill_args(self.tr("Couldn't start the install: %1"), e))
             return
-        self._set_state("installing", message="Installing… the app will restart shortly.")
+        self._set_state("installing", message=self.tr("Installing… the app will restart shortly."))
         _quit_app()
 
     def _windows_preserve_candidates(self) -> list[str]:
@@ -192,7 +193,7 @@ class UpdateHandler(QObject):
         if self._checking:
             return
         self._checking = True
-        self._set_state("checking", message="Checking for updates…")
+        self._set_state("checking", message=self.tr("Checking for updates…"))
         self._thread = threading.Thread(target=self._run_check, args=(silent,), daemon=True)
         self._thread.start()
 
@@ -233,7 +234,7 @@ class UpdateHandler(QObject):
         try:
             latest = self._latest
             if latest is None:
-                self._set_state("error", message="Check for updates first.")
+                self._set_state("error", message=self.tr("Check for updates first."))
                 return
             target = update_service.select_download(
                 latest, frozen=getattr(sys, "frozen", False), platform=sys.platform)
@@ -247,25 +248,25 @@ class UpdateHandler(QObject):
                         os.remove(dest)
                     except OSError:
                         pass
-                    self._set_state("error", message="Downloaded file failed integrity verification.")
+                    self._set_state("error", message=self.tr("Downloaded file failed integrity verification."))
                     return
                 note = ""
             elif target.is_source:
-                note = " (dev build: integrity check skipped)"
+                note = self.tr(" (dev build: integrity check skipped)")
             else:
                 # frozen 자산인데 체크섬(digest)이 없으면 검증 불가 → 조용히 통과시키지 않고 실패 처리.
                 try:
                     os.remove(dest)
                 except OSError:
                     pass
-                self._set_state("error", message="Couldn't verify the download's checksum.")
+                self._set_state("error", message=self.tr("Couldn't verify the download's checksum."))
                 return
             self._downloaded_path = dest
-            self._set_state("downloaded", message=f"ArcaeaNap {latest.version} downloaded.{note}")
+            self._set_state("downloaded", message=fill_args(self.tr("ArcaeaNap %1 downloaded."), latest.version) + note)
         except update_service.DownloadCancelled:
-            self._set_state("available", message="Download canceled.")
+            self._set_state("available", message=self.tr("Download canceled."))
         except update_service.NoCompatibleAsset:
-            self._set_state("error", message="No download available for this platform.")
+            self._set_state("error", message=self.tr("No download available for this platform."))
         except Exception as e:
             self._set_state("error", message=update_service.humanize_error(e))
         finally:

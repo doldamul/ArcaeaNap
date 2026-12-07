@@ -25,6 +25,8 @@ from models.types import Difficulty
 from services.connection_store import get_provider, set_provider
 from services.keyring_store import get_secret, set_secret
 from services.write_conflict_guard import mark_write_activity, clear_write_activity
+from PyQt6.QtCore import QCoreApplication
+from utils.app_language import fill_args
 
 VUE_COMPONENT_SELECTOR = "#app > section > div:nth-child(3)"
 LOGIN_COMPONENT_SELECTOR = ".button.login-button"
@@ -487,7 +489,12 @@ class ArcaeaOnline:
         """Play Count Analyze Mode 토글"""
         config['general']['analyze_mode'] = enabled
         self.count_mode.reset_all()
-        self.log(f"Play Count Analyze Mode: {'ON' if enabled else 'OFF'}", with_tag=False)
+        self.log(
+            QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Play Count Analyze Mode: ON")
+            if enabled
+            else QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Play Count Analyze Mode: OFF"),
+            with_tag=False,
+        )
 
         # 분석 스레드 실행 중일 때만 플래그 설정 (브라우저가 켜져 있어야 리셋 가능)
         # 닫혀있다면 다음 start() 시 자연스럽게 새 세션으로 시작되므로 리셋 불필요
@@ -543,7 +550,7 @@ class ArcaeaOnline:
         url = f'https://arcaea.lowiro.com/{lang}/profile/scores?page=1'
         
         try:
-            self.log("Initializing browser...")
+            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Initializing browser..."))
             self.initialize_browser({'width': 600, 'height': 1000})
             
             # Inject UI event listeners (Vue.js Reactivity Watcher)
@@ -662,7 +669,7 @@ class ArcaeaOnline:
             # 그대로 수신해 save_data로 첫 페이지를 저장한다.
             # (init 단계에서 reload를 두면, 로그인 로드의 초기 __AO_PAGE__ 발생 전에
             #  reload가 끼어들어 로드와 경합 → 첫 페이지가 간헐적으로 누락되는 문제가 있어 제거.)
-            self.log("Waiting for first page data...")
+            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Waiting for first page data..."))
 
             while self.status.is_running and not self._browser_closed:
                 try:
@@ -673,7 +680,7 @@ class ArcaeaOnline:
                         self._mode_toggle_pending = False
                         reloaded = self._reset_analysis_session(
                             current_page=self.current_pageno,
-                            msg="Play Count Analyze Mode changed. Session refreshed"
+                            msg=QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Play Count Analyze Mode changed. Session refreshed")
                         )
                         
                         # 이미 1페이지라서 새로고침이 발생하지 않았다면,
@@ -713,7 +720,7 @@ class ArcaeaOnline:
                             block_pointer_events(self.page)
                             self.log('User interaction detected.', with_tag=False, debug=True)
                             # 빌드 앱에 표시되는 로그는 AO_PAGE와 동일하게 'New page detected.'로 통일
-                            self.log('New page detected.', with_tag=False)
+                            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "New page detected."), with_tag=False)
                             _click_analyzing_since = time.time()
                         continue
 
@@ -724,7 +731,7 @@ class ArcaeaOnline:
                             # analyzing 전환 시에만 차단(클릭 분기가 이미 차단한 경우 중복 차단 방지).
                             # 중복 차단 시 restore가 원상복구에 실패해 화면이 영구 차단될 수 있음.
                             if self.status.status != 'analyzing':
-                                self.log('New page detected.', with_tag=False)
+                                self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "New page detected."), with_tag=False)
                                 block_pointer_events(self.page)
 
                             self.status.status = 'analyzing'
@@ -757,11 +764,11 @@ class ArcaeaOnline:
 
             # 이벤트 리스너로 종료 감지된 경우 로그 출력
             if self._browser_closed:
-                self.log('Browser closed by user.', with_tag=False)
+                self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Browser closed by user."), with_tag=False)
 
         except Exception as e:
             if self._is_browser_closed_error(e):
-                self.log('Browser closed by user.', with_tag=False)
+                self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Browser closed by user."), with_tag=False)
             else:
                 self.log(f'Browser terminated: {type(e).__name__}; {e}', with_tag=False)
         finally:
@@ -1101,7 +1108,7 @@ class ArcaeaOnline:
             self.log(f'Error loading connections: {e}')
         
         if login_exists: # session load
-            self.log("Loading saved login session...")
+            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Loading saved login session..."))
             
             # Playwright 쿠키 형식으로 변환
             playwright_cookies = []
@@ -1171,19 +1178,19 @@ class ArcaeaOnline:
                     time.sleep(0.5)
                 
                 if result == "verified":
-                    self.log("Login session verified.")
+                    self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Login session verified."))
                     # Update profile from Vue even on session load
                     self._update_profile_from_vue()
                 else:
-                    self.log("Login session expired.")
+                    self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Login session expired."))
                     login_exists = False
 
             except Exception:
-                self.log("Login session verification timeout.")
+                self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Login session verification timeout."))
                 login_exists = False
             
         if not login_exists: # manual login
-            self.log("Waiting for manual login...")
+            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Waiting for manual login..."))
             if ARCAEAONLINE_DOMAIN not in self.page.url:
                 self.page.goto(url)
 
@@ -1206,12 +1213,12 @@ class ArcaeaOnline:
             
             if not login_success:
                  if not self.status.is_running:
-                      self.log("Login cancelled.")
+                      self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Login cancelled."))
                  else:
-                      self.log("Login timeout.")
+                      self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Login timeout."))
                  return
             
-            self.log("Login complete.")
+            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Login complete."))
 
             # Extract authUser and save login session (cookies + profile)
             auth_user = self._extract_auth_user()
@@ -1250,7 +1257,7 @@ class ArcaeaOnline:
             }
             try:
                 set_provider('arcaea_online', ao_payload)
-                self.log("Login session saved.")
+                self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Login session saved."))
             except Exception as e:
                 self.log(f"Failed to save login session: {e}")
             
@@ -1304,7 +1311,7 @@ class ArcaeaOnline:
             
             set_provider('arcaea_online', ao_info)
             
-            self.log("Profile data updated.")
+            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Profile data updated."))
             
             # Notify UI to refresh profile
             if self.login_completed_callback:
@@ -1419,7 +1426,7 @@ class ArcaeaOnline:
                     self.save_pin_id(difficulty, recent_id, cursor)
                     
                     if recent_id != current_pin_id:
-                        self.log(f'Synchronization status updated')
+                        self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Synchronization status updated"))
                     
                     self.rise_all_saved_flag(difficulty)
                 
@@ -1431,13 +1438,13 @@ class ArcaeaOnline:
 
                 if len(score_inserts) > 0:
                     self._scores_inserted = True
-                    self.log(f"Saved {len(score_inserts)} records.")
+                    self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Saved %1 records."), len(score_inserts)))
                     self.notify_data_changed()
                 else:
                     if len(count_updates) > 0:
                         self.notify_data_changed()
 
-                    self.log(f"No new records.")
+                    self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "No new records."))
                     
             except Exception as e:
                 self._pin_notify_pending = False
@@ -1498,7 +1505,7 @@ class ArcaeaOnline:
         
         user_scores = user_data.get('userScores') if user_data else None
         if not user_scores or len(user_scores) == 0:
-            self.log('Page is empty.')
+            self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Page is empty."))
             self.status.status = 'ready'
             self.notify_status_changed()
             return None
@@ -1538,7 +1545,7 @@ class ArcaeaOnline:
             if item_time == pinned_time:
                 # Pin 발견 - 이 페이지가 새 데이터의 마지막 페이지
                 self.total_page[page_data.difficulty] = page_data.current_page
-                self.log('Found last page of new data.')
+                self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Found last page of new data."))
             else:
                 # 같은 곡의 더 최신 기록 존재 → Pin 재선정 필요
                 self._find_new_stable_pin(cursor, page_data.difficulty, 
@@ -1558,7 +1565,7 @@ class ArcaeaOnline:
         # 1) 페이지 재방문 → 스냅샷 비교
         if page in self.scanned_pages[difficulty]:
             if self.scanned_pages[difficulty][page] != current_times:
-                self.log(f"Session reset: Page {page} content changed on revisit.", with_tag=False)
+                self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Session reset: Page %1 content changed on revisit."), page), with_tag=False)
                 reloaded = self._reset_analysis_session(current_page=page)
                 self.scanned_pages[difficulty][page] = current_times
                 return reloaded
@@ -1571,7 +1578,7 @@ class ArcaeaOnline:
 
         for tp in current_times:
             if tp in all_scanned:
-                self.log(f"Session reset: Already scanned record detected on page {page}.", with_tag=False)
+                self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Session reset: Already scanned record detected on page %1."), page), with_tag=False)
                 reloaded = self._reset_analysis_session(current_page=page)
                 self.scanned_pages[difficulty][page] = current_times
                 return reloaded
@@ -1580,9 +1587,11 @@ class ArcaeaOnline:
         self.scanned_pages[difficulty][page] = current_times
         return False
 
-    def _reset_analysis_session(self, current_page: int = None, 
-                              msg: str = "New play record detected. Session refreshed") -> bool:
+    def _reset_analysis_session(self, current_page: int = None,
+                              msg: Optional[str] = None) -> bool:
         """세션 무결성 위반 시 세션 리셋. 리로드 발생 시 True 반환."""
+        if msg is None:
+            msg = QCoreApplication.translate("ArcaeaOnlineAnalyzer", "New play record detected. Session refreshed")
         # 스캔 추적 초기화
         self.previous_user_data = None
         for difficulty in Difficulty:
@@ -1783,7 +1792,7 @@ class ArcaeaOnline:
         if not missing:
             return  # 모든 썸네일이 이미 존재
         
-        self.log(f"Downloading {len(missing)} thumbnails...")
+        self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Downloading %1 thumbnails..."), len(missing)))
         # 미저장 썸네일이 있으면 이미지 로드 대기
         try:
             self.page.wait_for_selector(ALBUM_JACKET_SELECTOR, timeout=5000)
@@ -1858,7 +1867,7 @@ class ArcaeaOnline:
                 continue
         
         if saved_count > 0:
-            self.log(f"Saved {saved_count} thumbnails.")
+            self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Saved %1 thumbnails."), saved_count))
             # ThumbnailService는 존재하지 않음("")/폴백 경로를 메모리에 캐시하므로
             # 새 파일이 저장되면 캐시를 비우고 thumbnailVersion을 갱신해 UI가 다시 조회하게 한다.
             try:
@@ -1867,7 +1876,7 @@ class ArcaeaOnline:
             except Exception as e:
                 self.log(f"Thumbnail cache refresh failed: {e}")
         if not_found_count > 0:
-            self.log(f"{not_found_count} thumbnails not found.")
+            self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "%1 thumbnails not found."), not_found_count))
 
     def get_pin_id(self, difficulty) -> int | None:
         try:

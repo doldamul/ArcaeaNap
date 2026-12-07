@@ -31,6 +31,7 @@ class SettingsHandler(QObject):
     profileDisplayChanged = pyqtSignal()  # Profile image, show friend code, show potential
     mostPlayedOrderChanged = pyqtSignal()  # Grouping criteria, difficulty filter, most played scope
     songTitleLanguageChanged = pyqtSignal()
+    uiLanguageChanged = pyqtSignal()
     cachePathChanged = pyqtSignal()
     cachePathApplied = pyqtSignal()
     analyzeModeChanged = pyqtSignal(bool, arguments=['enabled'])
@@ -71,6 +72,7 @@ class SettingsHandler(QObject):
         self._pending_migration_path = None  # Stores the new path during migration
         self._analyzer = None
         self._theme_handler = None
+        self._app_language = None
         self._browser_dark_mode = False
         self._browser_dark_mode_lock = threading.Lock()
         self._is_arcaea_connecting = False
@@ -92,6 +94,10 @@ class SettingsHandler(QObject):
     def set_analyzer(self, analyzer):
         """Connect to the shared analyzer owned by AnalysisHandler for play count mode control."""
         self._analyzer = analyzer
+
+    def set_app_language(self, app_language):
+        """Connect the AppLanguage manager that installs translators and retranslates QML."""
+        self._app_language = app_language
 
     def set_theme_handler(self, theme_handler):
         """Cache theme state for this handler's temporary login analyzer only.
@@ -150,6 +156,23 @@ class SettingsHandler(QObject):
             return
         config['general']['song_title_language'] = normalized
         self.songTitleLanguageChanged.emit()
+        self.settingsChanged.emit()
+
+    @pyqtSlot(result=str)
+    def getUiLanguage(self) -> str:
+        return config['general']['ui_language']
+
+    @pyqtSlot(str)
+    def setUiLanguage(self, lang: str):
+        normalized = str(lang or '').strip().lower()
+        if normalized not in ('en', 'ko'):
+            return
+        if normalized == config['general']['ui_language']:
+            return
+        config['general']['ui_language'] = normalized
+        if self._app_language is not None:
+            self._app_language.apply(normalized)
+        self.uiLanguageChanged.emit()
         self.settingsChanged.emit()
 
     @pyqtSlot(result=str)
@@ -295,7 +318,7 @@ class SettingsHandler(QObject):
         import shutil
         
         if not self._pending_migration_path:
-            self.cacheMigrationFinished.emit("No pending migration")
+            self.cacheMigrationFinished.emit(self.tr("No pending migration"))
             return
         
         new_path = self._pending_migration_path
@@ -381,7 +404,7 @@ class SettingsHandler(QObject):
     def cancelCacheMigration(self):
         """Cancel a pending migration."""
         self._pending_migration_path = None
-        self.cacheMigrationFinished.emit("Migration cancelled")
+        self.cacheMigrationFinished.emit(self.tr("Migration cancelled"))
 
     @pyqtSlot()
     def openCacheFolder(self):
@@ -540,7 +563,7 @@ class SettingsHandler(QObject):
             import traceback
             try:
                 rebuild_songs_db()
-                self.songDatabaseUpdateFinished.emit(True, "Song database updated successfully.")
+                self.songDatabaseUpdateFinished.emit(True, self.tr("Song database updated successfully."))
                 self.settingsChanged.emit()
             except Exception as e:
                 print(f"[SettingsHandler] Song database update failed: {e}")

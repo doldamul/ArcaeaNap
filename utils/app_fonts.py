@@ -12,7 +12,7 @@ import os
 import sys
 from collections.abc import Iterable
 
-from PyQt6.QtGui import QFontDatabase
+from PyQt6.QtGui import QFont, QFontDatabase
 
 if sys.platform == "darwin":
     # Empty: macOS uses the system UI font (SF), matching main.py's app font.
@@ -23,9 +23,12 @@ else:
     MONO_FONT_CANDIDATES = ("Consolas", "Cascadia Mono", "Courier New")
 TITLE_FONT_DIRNAME = os.path.join("resources", "fonts")
 TITLE_FONT_FILENAME = "NotoSansJP-VariableFont_wght.ttf"
+UI_FALLBACK_FONT_FILENAME = "PretendardJPVariable.ttf"
+MONO_FONT_FILENAME = "MonoplexKR-Regular.ttf"
 
 CONTEXT_KEY_BASE_UI_FONT = "embeddedBaseUiFontFamily"
 CONTEXT_KEY_TITLE_FONT = "embeddedTitleFontFamily"
+CONTEXT_KEY_UI_FALLBACK_FONT = "embeddedUiFallbackFontFamily"
 CONTEXT_KEY_MONO_FONT = "embeddedMonoFontFamily"
 
 
@@ -49,12 +52,42 @@ def _resolve_mono_family(installed: list[str]) -> str:
     return pick_installed_family(MONO_FONT_CANDIDATES, installed, system_fixed)
 
 
-def _make_qml_context(base_ui_font_family: str, title_font_family: str, mono_font_family: str) -> dict[str, str]:
+def _make_qml_context(
+    base_ui_font_family: str,
+    title_font_family: str,
+    mono_font_family: str,
+    ui_fallback_font_family: str = "",
+) -> dict[str, str]:
     return {
         CONTEXT_KEY_BASE_UI_FONT: base_ui_font_family,
         CONTEXT_KEY_TITLE_FONT: title_font_family,
+        CONTEXT_KEY_UI_FALLBACK_FONT: ui_fallback_font_family or base_ui_font_family,
         CONTEXT_KEY_MONO_FONT: mono_font_family,
     }
+
+
+def _load_embedded_font(font_path: str, label: str, fallback: str) -> str:
+    if not os.path.exists(font_path):
+        print(f"[font] Missing {label} file: {font_path}")
+        print(f"[font] {label} load skipped; fallback to base UI font")
+        return fallback
+
+    font_id = QFontDatabase.addApplicationFont(font_path)
+    if font_id == -1:
+        print(f"[font] Failed to load {label}: {font_path}")
+        print(f"[font] {label} load skipped; fallback to base UI font")
+        return fallback
+
+    families = QFontDatabase.applicationFontFamilies(font_id)
+    if not families:
+        print(f"[font] Loaded {label} file but no family detected: {font_path}")
+        print(f"[font] {label} load skipped; fallback to base UI font")
+        return fallback
+
+    family = families[0]
+    print(f"[font] Loaded {label} '{family}' from {font_path}")
+    return family
+
 
 def get_app_root() -> str:
     if getattr(sys, "frozen", False):
@@ -63,35 +96,49 @@ def get_app_root() -> str:
 
 
 def register_embedded_fonts() -> dict[str, str]:
-    """Register embedded title font and return QML context properties."""
+    """Register embedded title, UI fallback, and monospace fonts and return QML context properties."""
     installed = QFontDatabase.families()
     base_ui_font_family = _resolve_base_ui_family(installed)
-    mono_font_family = _resolve_mono_family(installed)
-    title_font_family = base_ui_font_family
-    print(f"[font] Base UI font '{base_ui_font_family}', mono font '{mono_font_family}'")
+    system_mono_font_family = _resolve_mono_family(installed)
+    print(f"[font] Base UI font '{base_ui_font_family}', system mono font '{system_mono_font_family}'")
 
-    font_path = os.path.join(get_app_root(), TITLE_FONT_DIRNAME, TITLE_FONT_FILENAME)
-    if not os.path.exists(font_path):
-        print(f"[font] Missing title font file: {font_path}")
-        print("[font] Title font load skipped; fallback to base UI font")
+    fonts_dir = os.path.join(get_app_root(), TITLE_FONT_DIRNAME)
+    title_font_family = _load_embedded_font(
+        os.path.join(fonts_dir, TITLE_FONT_FILENAME),
+        "title font",
+        base_ui_font_family,
+    )
+    ui_fallback_font_family = _load_embedded_font(
+        os.path.join(fonts_dir, UI_FALLBACK_FONT_FILENAME),
+        "UI fallback font",
+        base_ui_font_family,
+    )
+    mono_font_family = _load_embedded_font(
+        os.path.join(fonts_dir, MONO_FONT_FILENAME),
+        "mono font",
+        system_mono_font_family,
+    )
 
-        return _make_qml_context(base_ui_font_family, title_font_family, mono_font_family)
+    return _make_qml_context(
+        base_ui_font_family,
+        title_font_family,
+        mono_font_family,
+        ui_fallback_font_family,
+    )
 
-    font_id = QFontDatabase.addApplicationFont(font_path)
-    if font_id == -1:
-        print(f"[font] Failed to load title font: {font_path}")
-        print("[font] Title font load skipped; fallback to base UI font")
 
-        return _make_qml_context(base_ui_font_family, title_font_family, mono_font_family)
+def apply_app_ui_font_fallback(app, base_ui_font_family: str, fallback_font_family: str) -> list[str]:
+    """Keep the platform base UI font primary and append the embedded CJK font as fallback.
 
-    families = QFontDatabase.applicationFontFamilies(font_id)
-    if not families:
-        print(f"[font] Loaded title font file but no family detected: {font_path}")
-        print("[font] Title font load skipped; fallback to base UI font")
-
-        return _make_qml_context(base_ui_font_family, title_font_family, mono_font_family)
-
-    title_font_family = families[0]
-    print(f"[font] Loaded title font '{title_font_family}' from {font_path}")
-
-    return _make_qml_context(base_ui_font_family, title_font_family, mono_font_family)
+    Latin, digits, and English-only UI elements stay rendered in the platform UI font
+    regardless of UI language, while Hangul/CJK glyphs fall back to Pretendard JP.
+    """
+    families: list[str] = []
+    for family in (base_ui_font_family, fallback_font_family):
+        if family and family not in families:
+            families.append(family)
+    if families:
+        font = QFont(app.font())
+        font.setFamilies(families)
+        app.setFont(font)
+    return families

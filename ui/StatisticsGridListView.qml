@@ -694,7 +694,7 @@ Item {
                         id: listGroupLabelText
                         objectName: "listTierGroupLabel"
                         text: dashboardBody.tierData && (dashboardBody.tierData.tierLabel || dashboardBody.tierData.title)
-                            ? String(dashboardBody.tierData.tierLabel || dashboardBody.tierData.title)
+                            ? Theme.packDisplayName(String(dashboardBody.tierData.tierLabel || dashboardBody.tierData.title))
                             : ""
                         font.pixelSize: 16
                         font.bold: true
@@ -760,13 +760,15 @@ Item {
                         text: {
                             var cCnt = dashboardBody.tierData && dashboardBody.tierData.chartCount !== undefined ? Number(dashboardBody.tierData.chartCount) : 0
                             var pCnt = dashboardBody.tierData && dashboardBody.tierData.totalPlays !== undefined ? Number(dashboardBody.tierData.totalPlays) : 0
-                            var cUnit = (cCnt === 1) ? "chart" : "charts"
-                            var pUnit = (pCnt === 1) ? "play" : "plays"
                             if (dashboardBody.tierData && dashboardBody.tierData.itemKind === "song") {
                                 var sCnt = dashboardBody.tierData.songCount !== undefined ? Number(dashboardBody.tierData.songCount) : 0
-                                return sCnt + " " + ((sCnt === 1) ? "song" : "songs") + " · " + pCnt + " " + pUnit
+                                if (sCnt === 1)
+                                    return (pCnt === 1 ? qsTr("%1 song · %2 play") : qsTr("%1 song · %2 plays")).arg(sCnt).arg(pCnt)
+                                return (pCnt === 1 ? qsTr("%1 songs · %2 play") : qsTr("%1 songs · %2 plays")).arg(sCnt).arg(pCnt)
                             }
-                            return cCnt + " " + cUnit + " · " + pCnt + " " + pUnit
+                            if (cCnt === 1)
+                                return (pCnt === 1 ? qsTr("%1 chart · %2 play") : qsTr("%1 chart · %2 plays")).arg(cCnt).arg(pCnt)
+                            return (pCnt === 1 ? qsTr("%1 charts · %2 play") : qsTr("%1 charts · %2 plays")).arg(cCnt).arg(pCnt)
                         }
                         font.pixelSize: 11
                         color: Theme.textSecondary
@@ -788,7 +790,7 @@ Item {
                     Repeater {
                         model: [
                             {
-                                label: "FR/PM",
+                                label: qsTr("FR/PM"),
                                 cnt: dashboardBody.tierData && dashboardBody.tierData.frpmCount !== undefined ? dashboardBody.tierData.frpmCount : 0,
                                 dotColor: Theme.clearFullRecall,
                                 tint: Theme.gridDashFrTint,
@@ -797,7 +799,7 @@ Item {
                                 tinted: true
                             },
                             {
-                                label: "CLR",
+                                label: qsTr("CLR"),
                                 cnt: dashboardBody.tierData && dashboardBody.tierData.clrCount !== undefined ? dashboardBody.tierData.clrCount : 0,
                                 dotColor: Theme.clearComplete,
                                 tint: Theme.gridDashClrTint,
@@ -806,7 +808,7 @@ Item {
                                 tinted: true
                             },
                             {
-                                label: "ALL",
+                                label: qsTr("ALL"),
                                 cnt: dashboardBody.tierData && dashboardBody.tierData.allCount !== undefined ? dashboardBody.tierData.allCount : 0,
                                 dotColor: Theme.textSecondary,
                                 tinted: false
@@ -875,7 +877,7 @@ Item {
                         spacing: 6
 
                         Text {
-                            text: "Clear"
+                            text: qsTr("Clear")
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
                             color: Theme.textSecondary
@@ -919,7 +921,7 @@ Item {
                         spacing: 6
 
                         Text {
-                            text: "Grade"
+                            text: qsTr("Grade")
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
                             color: Theme.textSecondary
@@ -971,20 +973,20 @@ Item {
                         objectName: "metricTileRepeater"
                         model: [
                             {
-                                title: "Avg Score",
+                                title: qsTr("Avg Score"),
                                 value: gridListRoot.formatAvgScore(dashboardBody.tierData ? dashboardBody.tierData.avgScore : 0)
                             },
                             {
-                                title: "Frame",
+                                title: qsTr("Frame"),
                                 value: String(dashboardBody.tierData && dashboardBody.tierData.frameCount !== undefined ? dashboardBody.tierData.frameCount : 0),
                                 ink: Theme.frameHighlight
                             },
                             {
-                                title: "Play Time",
+                                title: qsTr("Play Time"),
                                 value: dashboardBody.tierData && dashboardBody.tierData.playTimeStr ? String(dashboardBody.tierData.playTimeStr) : "0m"
                             },
                             {
-                                title: "This Year",
+                                title: qsTr("This Year"),
                                 value: dashboardBody.tierData && dashboardBody.tierData.thisYearPlayTimeStr ? String(dashboardBody.tierData.thisYearPlayTimeStr) : "0m"
                             }
                         ]

@@ -63,6 +63,11 @@ QtObject {
     // items 0.5px down, which hit Windows (9px Segoe UI is 12 tall) but not macOS (11 tall).
     // Uses the font's design cap height (tightBoundingRect is padded ~0.3px on Windows) from one
     // shared, cached FontMetrics instead of per-item metrics objects, since Grid cards are created in bulk.
+    // Pack name for display. "Uncategorized" is a data key (songs without pack info); only its label is translated.
+    function packDisplayName(name) {
+        return name === "Uncategorized" ? qsTr("Uncategorized") : (name || "")
+    }
+
     function capCenterY(textItem, boxHeight) {
         return capCenterYFor(textItem.font, textItem.baselineOffset, boxHeight)
     }

@@ -15,8 +15,11 @@ import unicodedata
 from datetime import datetime
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
+from PyQt6.QtCore import QCoreApplication
+
 from models.constants import DIFFICULTY_ORDER
 from models.potential import calculate_potential_from_score
+from utils.app_language import fill_args
 
 
 GRID_SORT_MODES: Tuple[str, ...] = (
@@ -82,6 +85,27 @@ INNER_SORT_LABELS: Dict[str, str] = {
 }
 
 
+def inner_sort_label(mode: str) -> str:
+    """UI label of an inner sort option, translated."""
+    if mode == "level":
+        return QCoreApplication.translate("GridService", "Level")
+    if mode == "s_bp":
+        return QCoreApplication.translate("GridService", "S-BP")
+    if mode == "perceived_bp":
+        return QCoreApplication.translate("GridService", "P-BP")
+    if mode == "version":
+        return QCoreApplication.translate("GridService", "Version")
+    if mode == "score":
+        return QCoreApplication.translate("GridService", "Score")
+    if mode == "potential":
+        return QCoreApplication.translate("GridService", "Potential")
+    if mode == "recent_played":
+        return QCoreApplication.translate("GridService", "Recent")
+    if mode == "title":
+        return QCoreApplication.translate("GridService", "Title")
+    return INNER_SORT_LABELS.get(mode, mode)
+
+
 # Every Pack-Grid group is one pack, whatever the pack order, so one option set fits all orders.
 # The card chip shows BP there, so the BP/Level sort is offered as "BP".
 PACK_INNER_SORTS: Tuple[str, ...] = tuple(m for m in INNER_SORT_ORDER if m != "level")
@@ -110,7 +134,7 @@ def pack_inner_sort_options(pack_sort_mode: Optional[str] = None) -> List[Dict[s
     """QML-ready options for the Pack-Grid in-group sort: the order's default first."""
     def_mode = default_pack_inner_sort(pack_sort_mode)[0]
     ordered = [def_mode] + [m for m in PACK_INNER_SORTS if m != def_mode]
-    return [{"text": INNER_SORT_LABELS.get(m, m), "value": m} for m in ordered]
+    return [{"text": inner_sort_label(m), "value": m} for m in ordered]
 
 
 def default_inner_sort(sort_mode: str) -> Tuple[str, bool]:
@@ -133,7 +157,7 @@ def allowed_inner_sorts(sort_mode: str) -> List[str]:
 def inner_sort_options(sort_mode: str) -> List[Dict[str, str]]:
     """Return QML-ready option dicts [{'text': ..., 'value': ...}] for a group sort_mode."""
     return [
-        {"text": INNER_SORT_LABELS.get(m, m), "value": m}
+        {"text": inner_sort_label(m), "value": m}
         for m in allowed_inner_sorts(sort_mode)
     ]
 
@@ -462,22 +486,22 @@ def _get_tier_info(
         lvl = str(chart.get("level", "") or "").strip()
         lvl_key = parse_level_sort_key(lvl)
         if lvl_key < 0:
-            return False, -1.0, "level_unknown", "Level ?"
-        return True, lvl_key, f"level_{lvl}", f"Level {lvl}"
+            return False, -1.0, "level_unknown", QCoreApplication.translate("GridService", "Level ?")
+        return True, lvl_key, f"level_{lvl}", fill_args(QCoreApplication.translate("GridService", "Level %1"), lvl)
 
     if mode == "s_bp":
         s_bp = float(chart.get("s_bp", 0.0) or 0.0)
         if s_bp <= 0:
-            return False, -1.0, "s_bp_unknown", "S-BP N/A"
+            return False, -1.0, "s_bp_unknown", QCoreApplication.translate("GridService", "S-BP N/A")
         bucket = math.floor(s_bp * 10.0 + 1e-6) / 10.0
-        return True, round(bucket, 1), f"s_bp_{bucket:.1f}", f"S-BP {bucket:.1f}"
+        return True, round(bucket, 1), f"s_bp_{bucket:.1f}", fill_args(QCoreApplication.translate("GridService", "S-BP %1"), f"{bucket:.1f}")
 
     if mode == "perceived_bp":
         p_bp = float(chart.get("perceived_bp", 0.0) or 0.0)
         if p_bp <= 0:
-            return False, -1.0, "p_bp_unknown", "P-BP N/A"
+            return False, -1.0, "p_bp_unknown", QCoreApplication.translate("GridService", "P-BP N/A")
         bucket = math.floor(p_bp * 10.0 + 1e-6) / 10.0
-        return True, round(bucket, 1), f"p_bp_{bucket:.1f}", f"P-BP {bucket:.1f}"
+        return True, round(bucket, 1), f"p_bp_{bucket:.1f}", fill_args(QCoreApplication.translate("GridService", "P-BP %1"), f"{bucket:.1f}")
 
     if mode == "version":
         if use_song_version:
@@ -487,7 +511,7 @@ def _get_tier_info(
         ver = str(ver_raw or "").strip().lstrip("vV")
         ver_key = parse_version_sort_key(ver)
         if ver_key[0] < 0:
-            return False, (-1, -1, -1), "ver_unknown", "Version ?"
+            return False, (-1, -1, -1), "ver_unknown", QCoreApplication.translate("GridService", "Version ?")
         # Group by major.minor (e.g. v6.0)
         mm_key = (ver_key[0], ver_key[1])
         label = f"v{ver_key[0]}.{ver_key[1]}"
@@ -495,7 +519,7 @@ def _get_tier_info(
 
     if mode == "score":
         if clear_stage == 0 and score <= 0:
-            return False, 0, "score_unplayed", "Unplayed"
+            return False, 0, "score_unplayed", QCoreApplication.translate("GridService", "Unplayed")
         if is_max:
             return True, 9, "score_max", "MAX"
         if _is_frame(chart, is_max):
@@ -518,44 +542,44 @@ def _get_tier_info(
 
     if mode == "potential":
         if clear_stage == 0:
-            return False, -2.0, "ptt_unplayed", "Unplayed"
+            return False, -2.0, "ptt_unplayed", QCoreApplication.translate("GridService", "Unplayed")
         pot_val = _resolve_valid_potential(chart)
         if pot_val is None:
-            return False, -1.0, "ptt_unknown", "PTT ?"
+            return False, -1.0, "ptt_unknown", QCoreApplication.translate("GridService", "PTT ?")
         if pot_val >= 13.0:
-            return True, 13.0, "ptt_13_0", "PTT 13.00+"
+            return True, 13.0, "ptt_13_0", QCoreApplication.translate("GridService", "PTT 13.00+")
         bucket = math.floor(pot_val * 2.0 + 1e-6) / 2.0
         upper = bucket + 0.49
-        return True, round(bucket, 2), f"ptt_{bucket:.1f}", f"PTT {bucket:.2f} - {upper:.2f}"
+        return True, round(bucket, 2), f"ptt_{bucket:.1f}", fill_args(QCoreApplication.translate("GridService", "PTT %1 - %2"), f"{bucket:.2f}", f"{upper:.2f}")
 
     if mode == "recent_played":
         ts_raw = float(chart.get("timePlayed", chart.get("date", 0)) or 0)
         if ts_raw > 100_000_000_000:
             ts_raw /= 1000.0
         if ts_raw <= 0:
-            return False, -999999, "recent_never", "Never Played"
+            return False, -999999, "recent_never", QCoreApplication.translate("GridService", "Never Played")
         try:
             dt = datetime.fromtimestamp(ts_raw)
             d = (now_dt.date() - dt.date()).days
             if d <= 0:
-                return True, 0, "recent_d0", "Today"
+                return True, 0, "recent_d0", QCoreApplication.translate("GridService", "Today")
             if d == 1:
-                return True, -1, "recent_d1", "Yesterday"
+                return True, -1, "recent_d1", QCoreApplication.translate("GridService", "Yesterday")
             if d <= 6:
-                return True, -d, f"recent_d{d}", f"{d} days ago"
+                return True, -d, f"recent_d{d}", fill_args(QCoreApplication.translate("GridService", "%1 days ago"), d)
             if d <= 29:
                 w = d // 7
-                label = "1 week ago" if w == 1 else f"{w} weeks ago"
+                label = QCoreApplication.translate("GridService", "1 week ago") if w == 1 else fill_args(QCoreApplication.translate("GridService", "%1 weeks ago"), w)
                 return True, -(w * 7), f"recent_w{w}", label
             if d <= 364:
                 m = min(11, d // 30)
-                label = "1 month ago" if m == 1 else f"{m} months ago"
+                label = QCoreApplication.translate("GridService", "1 month ago") if m == 1 else fill_args(QCoreApplication.translate("GridService", "%1 months ago"), m)
                 return True, -(m * 30), f"recent_m{m}", label
             y = d // 365
-            label = "1 year ago" if y == 1 else f"{y} years ago"
+            label = QCoreApplication.translate("GridService", "1 year ago") if y == 1 else fill_args(QCoreApplication.translate("GridService", "%1 years ago"), y)
             return True, -(y * 365), f"recent_y{y}", label
         except (OSError, ValueError, OverflowError):
-            return False, -999999, "recent_never", "Never Played"
+            return False, -999999, "recent_never", QCoreApplication.translate("GridService", "Never Played")
 
     if mode == "title":
         rank, tier_id, tier_title = classify_title_group(chart.get("title") or "")
@@ -622,21 +646,24 @@ def _format_chip(chart: Dict[str, Any], key: str, now_dt: datetime) -> Tuple[str
 
     if mode == "s_bp":
         s_bp = float(chart.get("s_bp", 0.0) or 0.0)
+        s_bp_label = QCoreApplication.translate("GridService", "S-BP")
         if s_bp <= 0:
-            return "S-BP", ""
-        return "S-BP", f"{s_bp:.2f}"
+            return s_bp_label, ""
+        return s_bp_label, f"{s_bp:.2f}"
 
     if mode == "perceived_bp":
         p_bp = float(chart.get("perceived_bp", 0.0) or 0.0)
+        p_bp_label = QCoreApplication.translate("GridService", "P-BP")
         if p_bp <= 0:
-            return "P-BP", ""
-        return "P-BP", f"{p_bp:.2f}"
+            return p_bp_label, ""
+        return p_bp_label, f"{p_bp:.2f}"
 
     if mode == "potential":
         pot_val = _resolve_valid_potential(chart)
+        ptt_label = QCoreApplication.translate("GridService", "PTT")
         if pot_val is None:
-            return "PTT", ""
-        return "PTT", f"{pot_val:.2f}"
+            return ptt_label, ""
+        return ptt_label, f"{pot_val:.2f}"
 
     if mode == "recent_played":
         ts_raw = float(chart.get("timePlayed", chart.get("date", 0)) or 0)
@@ -757,8 +784,8 @@ def _format_play_time(total_seconds: int) -> str:
     hours = total_mins // 60
     mins = total_mins % 60
     if hours > 0:
-        return f"{hours}h {mins}m"
-    return f"{mins}m"
+        return fill_args(QCoreApplication.translate("GridService", "%1h %2m"), hours, mins)
+    return fill_args(QCoreApplication.translate("GridService", "%1m"), mins)
 
 
 def compute_b50_cut_score(chart_constant: float, floor_potential: float) -> Optional[int]:

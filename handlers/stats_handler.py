@@ -3,6 +3,8 @@ import os
 
 from PyQt6.QtCore import QObject, pyqtSlot, pyqtSignal, pyqtProperty, QVariant
 
+from utils.app_language import fill_args
+
 from utils.configuration import config, get_cache_dir
 from models.constants import DIFFICULTY_ORDER, DIFFICULTY_NAMES
 from services.score_query_service import play_stats_total, play_stats_difficulty, get_top_10_most_played
@@ -152,6 +154,6 @@ class StatsHandler(QObject):
         self._total_count = total_count
         hours = total_seconds // 3600
         minutes = (total_seconds % 3600) // 60
-        self._total_time_str = f"{hours}h {minutes}m"
+        self._total_time_str = fill_args(self.tr("%1h %2m"), hours, minutes)
         self._difficulty_stats = stats
         self.statsChanged.emit()

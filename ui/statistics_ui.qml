@@ -996,7 +996,7 @@ Item {
                                         // Placeholder text
                                         Text {
                                             anchors.fill: parent
-                                            text: "Search songs..."
+                                            text: qsTr("Search songs...")
                                             color: Theme.textLight
                                             font.pixelSize: 14
                                             visible: !searchInput.text && !searchInput.activeFocus
@@ -1101,7 +1101,7 @@ Item {
 
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "Pack"
+                                                text: qsTr("Pack")
                                                 font.pixelSize: 12
                                                 font.bold: statisticsHandler && statisticsHandler.displayMode === "pack"
                                                 color: statisticsHandler && statisticsHandler.displayMode === "pack" ? "white" : Theme.textSecondary
@@ -1124,7 +1124,7 @@ Item {
                                             
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "Song"
+                                                text: qsTr("Song")
                                                 font.pixelSize: 12
                                                 font.bold: statisticsHandler && statisticsHandler.displayMode === "song"
                                                 color: statisticsHandler && statisticsHandler.displayMode === "song" ? "white" : Theme.textSecondary
@@ -1147,7 +1147,7 @@ Item {
                                             
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: "Chart"
+                                                text: qsTr("Chart")
                                                 font.pixelSize: 12
                                                 font.bold: statisticsHandler && statisticsHandler.displayMode === "chart"
                                                 color: statisticsHandler && statisticsHandler.displayMode === "chart" ? "white" : Theme.textSecondary
@@ -1205,9 +1205,9 @@ Item {
                                     objectName: "sortCombo"
                                     Layout.preferredWidth: 120
                                     Layout.preferredHeight: 32
-                                    readonly property var standardModel: ["Title", "Score", "Potential", "MAX", "Total Play", "This Year Play", "Recent", "Level (BP)", "S-BP", "P-BP", "Notes", "BPM", "Length", "Version"]
+                                    readonly property var standardModel: [qsTr("Title"), qsTr("Score"), qsTr("Potential"), qsTr("MAX", "sort option"), qsTr("Total Play"), qsTr("This Year Play"), qsTr("Recent"), qsTr("Level (BP)"), qsTr("S-BP"), qsTr("P-BP"), qsTr("Notes"), "BPM", qsTr("Length"), qsTr("Version")]
                                     readonly property var standardSortModes: ["title", "score", "potential", "max", "total_play_count", "this_year_play_count", "recent_played", "level", "s_bp", "perceived_bp", "note_count", "bpm", "length", "version"]
-                                    readonly property var gridModel: ["Title", "Score", "Potential", "Recent", "Level", "BP", "S-BP", "P-BP", "Version"]
+                                    readonly property var gridModel: [qsTr("Title"), qsTr("Score"), qsTr("Potential"), qsTr("Recent"), qsTr("Level"), "BP", qsTr("S-BP"), qsTr("P-BP"), qsTr("Version")]
                                     readonly property var gridSortModes: ["title", "score", "potential", "recent_played", "level", "bp", "s_bp", "perceived_bp", "version"]
 
                                     model: statsRoot.usesGridSortList ? gridModel : standardModel
@@ -1444,15 +1444,15 @@ Item {
                                         var mode = statisticsHandler ? statisticsHandler.displayMode : "song"
                                         if (statsRoot.isGridMode) {
                                             var gCnt = statisticsHandler ? statisticsHandler.gridItemCount : 0
-                                            if (mode === "pack") return gCnt + (gCnt === 1 ? " pack" : " packs")
-                                            if (mode === "song") return gCnt + (gCnt === 1 ? " song" : " songs")
-                                            return gCnt + (gCnt === 1 ? " chart" : " charts")
+                                            if (mode === "pack") return (gCnt === 1 ? qsTr("%1 pack") : qsTr("%1 packs")).arg(gCnt)
+                                            if (mode === "song") return (gCnt === 1 ? qsTr("%1 song") : qsTr("%1 songs")).arg(gCnt)
+                                            return (gCnt === 1 ? qsTr("%1 chart") : qsTr("%1 charts")).arg(gCnt)
                                         } else if (mode === "pack") {
-                                            return packListView.count + (packListView.count === 1 ? " pack" : " packs")
+                                            return (packListView.count === 1 ? qsTr("%1 pack") : qsTr("%1 packs")).arg(packListView.count)
                                         } else if (mode === "chart") {
-                                            return songListView.count + (songListView.count === 1 ? " chart" : " charts")
+                                            return (songListView.count === 1 ? qsTr("%1 chart") : qsTr("%1 charts")).arg(songListView.count)
                                         } else {
-                                            return songListView.count + (songListView.count === 1 ? " song" : " songs")
+                                            return (songListView.count === 1 ? qsTr("%1 song") : qsTr("%1 songs")).arg(songListView.count)
                                         }
                                     }
                                     font.pixelSize: 11
@@ -1482,7 +1482,7 @@ Item {
                                         // Fallback clickable label when no filters are active
                                         Text {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            text: "Filters"
+                                            text: qsTr("Filters")
                                             font.pixelSize: 11
                                             color: activeFiltersMouse.containsMouse ? Theme.textPrimary : Theme.textLight
                                             visible: !activeFiltersArea.hasActiveFilters
@@ -1758,7 +1758,7 @@ Item {
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Song database is missing or damaged.\nPlease rebuild it in the Settings tab."
+                                        text: qsTr("Song database is missing or damaged.\nPlease rebuild it in the Settings tab.")
                                         color: Theme.textMuted
                                         font.pixelSize: 12
                                         horizontalAlignment: Text.AlignHCenter
@@ -1982,7 +1982,7 @@ Item {
                                                     Text {
                                                         objectName: "selectedPackNameText"
                                                         Layout.fillWidth: true
-                                                        text: (selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.name) ? selectedPackHeaderCard.pItem.name : ""
+                                                        text: (selectedPackHeaderCard.pItem && selectedPackHeaderCard.pItem.name) ? Theme.packDisplayName(selectedPackHeaderCard.pItem.name) : ""
                                                         font.family: statsRoot.titleFontFamily
                                                         font.bold: true
                                                         font.pixelSize: 13
@@ -1993,7 +1993,7 @@ Item {
                                                     Text {
                                                         objectName: "selectedPackSubCountText"
                                                         Layout.fillWidth: true
-                                                        text: selectedPackHeaderCard.pItem ? ((selectedPackHeaderCard.pItem.song_count || 0) + " songs • " + (selectedPackHeaderCard.pItem.chart_count || 0) + " charts") : ""
+                                                        text: selectedPackHeaderCard.pItem ? qsTr("%1 songs • %2 charts").arg(selectedPackHeaderCard.pItem.song_count || 0).arg(selectedPackHeaderCard.pItem.chart_count || 0) : ""
                                                         font.pixelSize: 11
                                                         color: selectedPackHeaderCard.pc ? Theme.packSelectedSub(selectedPackHeaderCard.pc) : Theme.textMuted
                                                         elide: Text.ElideRight
@@ -3064,7 +3064,7 @@ Item {
 
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: packItem.name || ""
+                                                        text: Theme.packDisplayName(packItem.name)
                                                         font.family: statsRoot.titleFontFamily
                                                         font.bold: true
                                                         font.pixelSize: 13
@@ -3074,7 +3074,7 @@ Item {
 
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: (packItem.song_count || 0) + " songs • " + (packItem.chart_count || 0) + " charts"
+                                                        text: qsTr("%1 songs • %2 charts").arg(packItem.song_count || 0).arg(packItem.chart_count || 0)
                                                         font.pixelSize: 11
                                                         color: Theme.textMuted
                                                         elide: Text.ElideRight
@@ -3623,7 +3623,7 @@ Item {
                                 // Empty state
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "No songs found"
+                                    text: qsTr("No songs found")
                                     color: Theme.textLight
                                     font.pixelSize: 14
                                     visible: !statsRoot.isPackMode && !statsRoot.isGridMode && songListView.count === 0
@@ -3633,9 +3633,9 @@ Item {
                                     anchors.centerIn: parent
                                     text: {
                                         var mode = statisticsHandler ? statisticsHandler.displayMode : ""
-                                        if (mode === "pack") return "No packs found"
-                                        if (mode === "song") return "No songs found"
-                                        return "No charts found"
+                                        if (mode === "pack") return qsTr("No packs found")
+                                        if (mode === "song") return qsTr("No songs found")
+                                        return qsTr("No charts found")
                                     }
                                     color: Theme.textLight
                                     font.pixelSize: 14
@@ -3644,7 +3644,7 @@ Item {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "No packs found"
+                                    text: qsTr("No packs found")
                                     color: Theme.textLight
                                     font.pixelSize: 14
                                     visible: statsRoot.isPackMode && !statsRoot.isPackSelected && packListView.count === 0
@@ -3652,7 +3652,7 @@ Item {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "No songs found in this pack"
+                                    text: qsTr("No songs found in this pack")
                                     color: Theme.textLight
                                     font.pixelSize: 14
                                     visible: statsRoot.isPackMode && statsRoot.isPackSelected && packSongListView.count === 0
@@ -3730,7 +3730,7 @@ Item {
                 id: slotEmptySongText
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 40
-                text: "Select a song from the list to view details"
+                text: qsTr("Select a song from the list to view details")
                 color: Theme.textLight
                 font.pixelSize: 16
                 visible: slotRoot.viewType === "EMPTY_SONG"
@@ -3741,7 +3741,7 @@ Item {
                 id: slotEmptyChartText
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 40
-                text: "Select a chart from the list to view details"
+                text: qsTr("Select a chart from the list to view details")
                 color: Theme.textLight
                 font.pixelSize: 16
                 visible: slotRoot.viewType === "EMPTY_CHART"
@@ -3752,7 +3752,7 @@ Item {
                 id: slotEmptyPackText
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 40
-                text: "Select a pack from the list to view details"
+                text: qsTr("Select a pack from the list to view details")
                 color: Theme.textLight
                 font.pixelSize: 16
                 visible: slotRoot.viewType === "EMPTY_PACK"
@@ -3842,7 +3842,7 @@ Item {
                             Text {
                                 id: packEmptyStateText
                                 visible: false && (!statsRoot.isPackSelected || !packDashboardScrollView.currentPack)
-                                text: "Select a pack from the list to view details"
+                                text: qsTr("Select a pack from the list to view details")
                                 color: Theme.textLight
                                 font.pixelSize: 16
                                 Layout.alignment: Qt.AlignHCenter
@@ -4003,8 +4003,8 @@ Item {
                         Text {
                             visible: !currentSong
                             text: (statisticsHandler && statisticsHandler.displayMode === "chart") ?
-                                  "Select a chart from the list to view details" :
-                                  "Select a song from the list to view details"
+                                  qsTr("Select a chart from the list to view details") :
+                                  qsTr("Select a song from the list to view details")
                             color: Theme.textLight
                             font.pixelSize: 16
                             Layout.alignment: Qt.AlignHCenter
@@ -4164,13 +4164,13 @@ Item {
                                 id: mobileBackRow
                                 spacing: 4
                                 UiIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron_left"; size: 16; color: Theme.accent }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "Back"; font.bold: true; color: Theme.accent; font.pixelSize: 16 }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.bold: true; color: Theme.accent; font.pixelSize: 16 }
                             }
                             MouseArea { anchors.fill: parent; onClicked: mobileStack.pop() }
                         }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: statsRoot.isPackDashboardTarget ? "Pack Detail" : "Song Detail"
+                            text: statsRoot.isPackDashboardTarget ? qsTr("Pack Detail") : qsTr("Song Detail")
                             font.bold: true
                             color: Theme.textPrimary
                             font.pixelSize: 16
