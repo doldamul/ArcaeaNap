@@ -71,6 +71,7 @@ target_link_libraries(appwindow_titlebar_bridge PRIVATE
     Microsoft.WindowsAppRuntime.Bootstrap
     ole32
     runtimeobject
+    user32
 )
 set_target_properties(appwindow_titlebar_bridge PROPERTIES
     OUTPUT_NAME "appwindow_titlebar_bridge"

@@ -15,6 +15,14 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     
     property bool initialized: false  // Prevent filter updates during initialization
+    // Set by statistics_ui.qml: runs a filter change through the list transition controller.
+    property var requestChange: null
+
+    function applyFilter(action) {
+        if (!statisticsHandler) return
+        if (requestChange) requestChange(action)
+        else action()
+    }
     property bool syncingBydIns: false
     
     x: parent ? Math.round((parent.width - width) / 2) : 0
@@ -88,38 +96,58 @@ Popup {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        // Reset all filters
-                        if (statisticsHandler) {
-                            statisticsHandler.setFilter("difficulties", [0, 1, 2, 3, 4])
-                            statisticsHandler.setFilter("include_inscribed", true)
-                            statisticsHandler.setFilter("clear_types", [0, 1, 2, 3, 4, 5])
-                        }
+                        // Reset all UI controls silently, then apply all backend filters under one transition
+                        var prevInit = filterPopup.initialized
+                        filterPopup.initialized = false
                         pstCheck.checked = true
                         prsCheck.checked = true
                         ftrCheck.checked = true
                         etrCheck.checked = true
                         bydCheck.checked = true
                         insCheck.checked = true
-                        
+
                         // Reset Level/BP Range Slider
                         rangeSlider.bpMode = false
                         rangeSlider.handleAIndex = 0
                         rangeSlider.handleBIndex = rangeSlider.currentList.length > 0 ? rangeSlider.currentList.length - 1 : 0
-                        filterPopup.updateRangeFilter()  // Apply the reset to backend
-                        
+
                         // Reset Score Range Slider
                         scoreRangeSlider.handleAIndex = 0
                         scoreRangeSlider.handleBIndex = scoreRangeSlider.scoreGrades.length > 0 ? scoreRangeSlider.scoreGrades.length - 1 : 0
-                        filterPopup.updateScoreRangeFilter()  // Apply the reset to backend
-                        
+
                         ignoreFlagSegment.selectedIndex = 1 // Show
                         skillFlagSegment.selectedIndex = 1 // Show
                         hardBpmFlagSegment.selectedIndex = 1 // Show
-                        filterPopup.updateFlagFilter()  // Apply consultant sheet flags reset to backend
-                        
+
                         clearRangeSlider.handleAIndex = 0
                         clearRangeSlider.handleBIndex = clearRangeSlider.clearTypeItems.length > 0 ? clearRangeSlider.clearTypeItems.length - 1 : 0
-                        filterPopup.updateClearTypeFilter()  // Apply the reset to backend
+                        filterPopup.initialized = prevInit
+
+                        var hasRange = rangeSlider.currentList.length > 0
+                        var minVal = hasRange ? rangeSlider.currentList[rangeSlider.minIndex] : null
+                        var maxVal = hasRange ? rangeSlider.currentList[rangeSlider.maxIndex] : null
+                        var hasScore = scoreRangeSlider.scoreGrades.length > 0
+                        var minRank = hasScore ? scoreRangeSlider.minIndex : null
+                        var maxRank = hasScore ? scoreRangeSlider.maxIndex : null
+                        var types = clearRangeSlider.getSelectedTypes()
+
+                        applyFilter(function() {
+                            statisticsHandler.setFilter("difficulties", [0, 1, 2, 3, 4])
+                            statisticsHandler.setFilter("include_inscribed", true)
+                            if (hasRange) {
+                                statisticsHandler.setFilter("bp_mode", false)
+                                statisticsHandler.setFilter("level_min_str", minVal)
+                                statisticsHandler.setFilter("level_max_str", maxVal)
+                            }
+                            if (hasScore) {
+                                statisticsHandler.setFilter("score_min_rank", minRank)
+                                statisticsHandler.setFilter("score_max_rank", maxRank)
+                            }
+                            statisticsHandler.setFilter("ignore_chart", "contain")
+                            statisticsHandler.setFilter("skill_issues", "contain")
+                            statisticsHandler.setFilter("hard_bpm", "contain")
+                            statisticsHandler.setFilter("clear_types", types)
+                        })
                     }
                 }
             }
@@ -1467,10 +1495,11 @@ Popup {
         if (bydCheck.checked) diffs.push(3)
         if (etrCheck.checked) diffs.push(4)
         
-        if (statisticsHandler) {
+        var inscribed = insCheck.checked
+        applyFilter(function() {
             statisticsHandler.setFilter("difficulties", diffs)
-            statisticsHandler.setFilter("include_inscribed", insCheck.checked)
-        }
+            statisticsHandler.setFilter("include_inscribed", inscribed)
+        })
     }
     
     function updateRangeFilter() {
@@ -1480,16 +1509,19 @@ Popup {
             var minVal = rangeSlider.currentList[rangeSlider.minIndex]
             var maxVal = rangeSlider.currentList[rangeSlider.maxIndex]
             
-            if (rangeSlider.bpMode) {
-                statisticsHandler.setFilter("bp_mode", true)
-                statisticsHandler.setFilter("bp_min", minVal)
-                statisticsHandler.setFilter("bp_max", maxVal)
-            } else {
-                statisticsHandler.setFilter("bp_mode", false)
-                // Convert level string to numeric for filtering
-                statisticsHandler.setFilter("level_min_str", minVal)
-                statisticsHandler.setFilter("level_max_str", maxVal)
-            }
+            var bpMode = rangeSlider.bpMode
+            applyFilter(function() {
+                if (bpMode) {
+                    statisticsHandler.setFilter("bp_mode", true)
+                    statisticsHandler.setFilter("bp_min", minVal)
+                    statisticsHandler.setFilter("bp_max", maxVal)
+                } else {
+                    statisticsHandler.setFilter("bp_mode", false)
+                    // Convert level string to numeric for filtering
+                    statisticsHandler.setFilter("level_min_str", minVal)
+                    statisticsHandler.setFilter("level_max_str", maxVal)
+                }
+            })
         }
     }
     
@@ -1499,11 +1531,14 @@ Popup {
         // Map: 0=Hide(off), 1=Show(contain), 2=Only(only)
         var map = ["off", "contain", "only"]
         
-        if (statisticsHandler) {
-            statisticsHandler.setFilter("ignore_chart", map[ignoreFlagSegment.selectedIndex])
-            statisticsHandler.setFilter("skill_issues", map[skillFlagSegment.selectedIndex])
-            statisticsHandler.setFilter("hard_bpm", map[hardBpmFlagSegment.selectedIndex])
-        }
+        var ignore = map[ignoreFlagSegment.selectedIndex]
+        var skill = map[skillFlagSegment.selectedIndex]
+        var hardBpm = map[hardBpmFlagSegment.selectedIndex]
+        applyFilter(function() {
+            statisticsHandler.setFilter("ignore_chart", ignore)
+            statisticsHandler.setFilter("skill_issues", skill)
+            statisticsHandler.setFilter("hard_bpm", hardBpm)
+        })
     }
 
     function updateClearTypeFilter() {
@@ -1511,17 +1546,21 @@ Popup {
         
         var types = clearRangeSlider.getSelectedTypes()
         
-        if (statisticsHandler) {
+        applyFilter(function() {
             statisticsHandler.setFilter("clear_types", types)
-        }
+        })
     }
     
     function updateScoreRangeFilter() {
         if (!initialized) return
         
         if (statisticsHandler && scoreRangeSlider.scoreGrades.length > 0) {
-            statisticsHandler.setFilter("score_min_rank", scoreRangeSlider.minIndex)
-            statisticsHandler.setFilter("score_max_rank", scoreRangeSlider.maxIndex)
+            var minRank = scoreRangeSlider.minIndex
+            var maxRank = scoreRangeSlider.maxIndex
+            applyFilter(function() {
+                statisticsHandler.setFilter("score_min_rank", minRank)
+                statisticsHandler.setFilter("score_max_rank", maxRank)
+            })
         }
     }
 }

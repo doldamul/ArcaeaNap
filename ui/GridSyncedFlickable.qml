@@ -9,7 +9,8 @@ Flickable {
 
     property real sharedScrollY: 0
     property bool syncEnabled: true
-    property var snapPoints: []
+    property var snapPoints: null
+    property var snapPointsProvider: null
     property bool trackpadSnapEnabled: Qt.platform.os === "osx"
     // Detail groups are tall and trackpad flicks travel far, so the right pane snaps from twice as far
     property real trackpadSnapDistance: TrackpadSnap.SNAP_DISTANCE * 2
@@ -47,8 +48,15 @@ Flickable {
         return (bestS !== null) ? bestS : t
     }
 
+    function effectiveSnapPoints() {
+        var maxY = Math.max(0, syncedFlickable.contentHeight - syncedFlickable.height)
+        return _effectiveSnapPoints(maxY)
+    }
+
     function _effectiveSnapPoints(maxY) {
-        var src = syncedFlickable.snapPoints
+        var src = (syncedFlickable.snapPoints !== null && syncedFlickable.snapPoints !== undefined)
+            ? syncedFlickable.snapPoints
+            : (typeof syncedFlickable.snapPointsProvider === "function" ? syncedFlickable.snapPointsProvider() : [])
         if (!src || src.length === 0) return []
         var out = []
         for (var i = 0; i < src.length; ++i) {

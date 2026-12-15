@@ -1,0 +1,6 @@
+# Pinned Qt stack shared by macOS and Windows (dev, perf measurement and release builds).
+# Install with: pip install -c constraints.txt ...
+# Checked by tests/test_qt_version_pin.py and the tools.build_app preflight.
+PyQt6==6.11.0
+PyQt6-Qt6==6.11.0
+PyQt6-sip==13.11.1

@@ -38,7 +38,18 @@ def cxfreeze_command(platform_name: str | None = None) -> list[str]:
     raise RuntimeError(f"Unsupported cx_Freeze platform: {platform_name}")
 
 
+def check_qt_pins(project_root: Path) -> None:
+    from . import qt_pin
+
+    problems = qt_pin.find_mismatches(project_root / "constraints.txt")
+    if problems:
+        raise RuntimeError(
+            "Installed Qt packages do not match constraints.txt: " + "; ".join(problems)
+        )
+
+
 def _preflight(project_root: Path, platform_name: str, machine: str) -> tuple[str, list[str]]:
+    check_qt_pins(project_root)
     target = platform_key(platform_name, machine)
     if shutil.which("cmake") is None:
         raise RuntimeError("Build requires CMake on PATH.")

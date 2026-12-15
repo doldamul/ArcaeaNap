@@ -27,7 +27,25 @@ struct BridgeContext {
     HWND hwnd = nullptr;
     winrt::Microsoft::UI::Windowing::AppWindow app_window{nullptr};
     winrt::Microsoft::UI::Windowing::AppWindowTitleBar title_bar{nullptr};
+    // GUI-thread-only state used by bridge_wndproc / flush_pending_windowpos (never lock mutex there).
+    WNDPROC prev_wndproc = nullptr;
+    WNDPROC appwin_wndproc = nullptr;
+    HWND caption_hwnd = nullptr;
+    UINT last_dpi = 96;
+    bool was_zoomed = false;
+    bool was_iconic = false;
+    bool wndproc_hooked = false;
+    bool in_size_move = false;
+    bool pending_pos_flush = false;
+    bool flush_timer_armed = false;
+    bool reentering_flush = false;
+    bool force_forward_pos_once = false;
 };
+
+constexpr wchar_t kBridgePropName[] = L"ArcaeaNap.AwtbBridgeContext";
+constexpr wchar_t kPassthroughProcPropName[] = L"ArcaeaNap.AwtbPassthroughProc";
+constexpr UINT_PTR kFlushTimerId = 0xA7B1;
+constexpr UINT kFlushDelayMs = 120;
 
 std::mutex g_init_mutex;
 bool g_bootstrap_initialized = false;
@@ -109,6 +127,193 @@ bool refresh_metrics(BridgeContext* ctx) {
         return false;
     }
     return true;
+}
+
+HWND resolve_caption_hwnd(BridgeContext* ctx) {
+    if (!ctx || !ctx->hwnd) return nullptr;
+    if (ctx->caption_hwnd && IsWindow(ctx->caption_hwnd)) {
+        return ctx->caption_hwnd;
+    }
+    ctx->caption_hwnd = FindWindowExW(ctx->hwnd, nullptr, L"ReunionWindowingCaptionControls", nullptr);
+    return ctx->caption_hwnd;
+}
+
+void flush_pending_windowpos(BridgeContext* ctx) {
+    if (!ctx || !ctx->pending_pos_flush || ctx->reentering_flush) return;
+    if (ctx->flush_timer_armed && ctx->hwnd && IsWindow(ctx->hwnd)) {
+        KillTimer(ctx->hwnd, kFlushTimerId);
+    }
+    ctx->flush_timer_armed = false;
+    ctx->pending_pos_flush = false;
+    if (!ctx->hwnd || !IsWindow(ctx->hwnd) || !ctx->appwin_wndproc) return;
+
+    RECT wrc{};
+    if (!GetWindowRect(ctx->hwnd, &wrc)) return;
+
+    WINDOWPOS wp{};
+    wp.hwnd = ctx->hwnd;
+    wp.hwndInsertAfter = nullptr;
+    wp.x = wrc.left;
+    wp.y = wrc.top;
+    wp.cx = wrc.right - wrc.left;
+    wp.cy = wrc.bottom - wrc.top;
+    wp.flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+
+    ctx->reentering_flush = true;
+    CallWindowProcW(ctx->appwin_wndproc, ctx->hwnd, WM_WINDOWPOSCHANGED, 0, reinterpret_cast<LPARAM>(&wp));
+    ctx->reentering_flush = false;
+}
+
+void maybe_flush_before_api(BridgeContext* ctx, bool allow_during_size_move = false) {
+    if (!ctx || !ctx->hwnd) return;
+    if (GetCurrentThreadId() == GetWindowThreadProcessId(ctx->hwnd, nullptr) &&
+        ctx->pending_pos_flush && (allow_during_size_move || !ctx->in_size_move)) {
+        flush_pending_windowpos(ctx);
+    }
+}
+
+LRESULT CALLBACK bridge_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+void unhook_wndproc(BridgeContext* ctx) {
+    if (!ctx || !ctx->wndproc_hooked) return;
+    ctx->wndproc_hooked = false;
+    if (ctx->hwnd && IsWindow(ctx->hwnd)) {
+        if (ctx->flush_timer_armed) {
+            KillTimer(ctx->hwnd, kFlushTimerId);
+            ctx->flush_timer_armed = false;
+        }
+        const auto current_proc = GetWindowLongPtrW(ctx->hwnd, GWLP_WNDPROC);
+        if (current_proc == reinterpret_cast<LONG_PTR>(&bridge_wndproc) && ctx->appwin_wndproc != nullptr) {
+            SetWindowLongPtrW(ctx->hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(ctx->appwin_wndproc));
+            RemovePropW(ctx->hwnd, kPassthroughProcPropName);
+        } else if (ctx->appwin_wndproc != nullptr) {
+            // An outer subclass sits above bridge_wndproc: keep appwin_wndproc in a lightweight
+            // property so bridge_wndproc still forwards messages after ctx is freed.
+            SetPropW(ctx->hwnd, kPassthroughProcPropName, reinterpret_cast<HANDLE>(ctx->appwin_wndproc));
+        }
+        RemovePropW(ctx->hwnd, kBridgePropName);
+    } else {
+        ctx->flush_timer_armed = false;
+    }
+    ctx->pending_pos_flush = false;
+    ctx->in_size_move = false;
+    ctx->force_forward_pos_once = false;
+}
+
+LRESULT CALLBACK bridge_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto* ctx = static_cast<BridgeContext*>(GetPropW(hwnd, kBridgePropName));
+    if (!ctx || !ctx->appwin_wndproc) {
+        const auto next = reinterpret_cast<WNDPROC>(GetPropW(hwnd, kPassthroughProcPropName));
+        if (msg == WM_NCDESTROY && next != nullptr) {
+            RemovePropW(hwnd, kPassthroughProcPropName);
+        }
+        if (next && next != &bridge_wndproc) {
+            return CallWindowProcW(next, hwnd, msg, wParam, lParam);
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    switch (msg) {
+        case WM_NCDESTROY: {
+            WNDPROC next = ctx->appwin_wndproc;
+            unhook_wndproc(ctx);
+            return CallWindowProcW(next, hwnd, msg, wParam, lParam);
+        }
+        case WM_ENTERSIZEMOVE: {
+            ctx->in_size_move = true;
+            return CallWindowProcW(ctx->appwin_wndproc, hwnd, msg, wParam, lParam);
+        }
+        case WM_EXITSIZEMOVE: {
+            ctx->in_size_move = false;
+            flush_pending_windowpos(ctx);
+            return CallWindowProcW(ctx->appwin_wndproc, hwnd, msg, wParam, lParam);
+        }
+        case WM_TIMER: {
+            if (wParam == kFlushTimerId) {
+                KillTimer(hwnd, kFlushTimerId);
+                ctx->flush_timer_armed = false;
+                flush_pending_windowpos(ctx);
+                return 0;
+            }
+            break;
+        }
+        case WM_DPICHANGED: {
+            ctx->last_dpi = HIWORD(wParam);
+            ctx->caption_hwnd = nullptr;
+            ctx->force_forward_pos_once = true;
+            if (ctx->flush_timer_armed) {
+                KillTimer(hwnd, kFlushTimerId);
+                ctx->flush_timer_armed = false;
+            }
+            ctx->pending_pos_flush = false;
+            return CallWindowProcW(ctx->appwin_wndproc, hwnd, msg, wParam, lParam);
+        }
+        case WM_WINDOWPOSCHANGED: {
+            if (!ctx->reentering_flush && lParam != 0) {
+                const auto* wpos = reinterpret_cast<const WINDOWPOS*>(lParam);
+                const bool zoomed = IsZoomed(hwnd) != FALSE;
+                const bool iconic = IsIconic(hwnd) != FALSE;
+                const UINT dpi_raw = GetDpiForWindow(hwnd);
+                const UINT dpi = dpi_raw > 0 ? dpi_raw : ctx->last_dpi;
+                const bool state_changed =
+                    (zoomed != ctx->was_zoomed) || (iconic != ctx->was_iconic) || (dpi != ctx->last_dpi);
+                // Only a drag/keyboard resize (modal size-move loop) is coalesced: it delivers a burst of
+                // size changes and flushes on WM_EXITSIZEMOVE. A one-off change (snap, programmatic
+                // resize) goes straight to AppWindow so the caption/drag regions never lag behind it.
+                const bool bypass_excluded =
+                    !ctx->in_size_move || ctx->force_forward_pos_once || state_changed || zoomed || iconic ||
+                    !IsWindowVisible(hwnd) ||
+                    (wpos->flags & (SWP_NOSIZE | SWP_SHOWWINDOW | SWP_HIDEWINDOW | SWP_FRAMECHANGED)) != 0;
+
+                if (bypass_excluded) {
+                    ctx->was_zoomed = zoomed;
+                    ctx->was_iconic = iconic;
+                    if (dpi != ctx->last_dpi) {
+                        ctx->last_dpi = dpi;
+                        ctx->caption_hwnd = nullptr;
+                    }
+                    if ((wpos->flags & SWP_NOSIZE) == 0) {
+                        ctx->force_forward_pos_once = false;
+                        if (ctx->flush_timer_armed) {
+                            KillTimer(hwnd, kFlushTimerId);
+                            ctx->flush_timer_armed = false;
+                        }
+                        ctx->pending_pos_flush = false;
+                    }
+                    return CallWindowProcW(ctx->appwin_wndproc, hwnd, msg, wParam, lParam);
+                }
+
+                if (HWND cap = resolve_caption_hwnd(ctx)) {
+                    const LRESULT res = CallWindowProcW(ctx->prev_wndproc, hwnd, msg, wParam, lParam);
+                    RECT crc{};
+                    RECT cap_rc{};
+                    if (GetClientRect(hwnd, &crc) && GetWindowRect(cap, &cap_rc)) {
+                        const int cw = crc.right - crc.left;
+                        const int cap_w = cap_rc.right - cap_rc.left;
+                        if (cw > 0 && cap_w > 0) {
+                            const int cap_x = (cw > cap_w) ? (cw - cap_w) : 0;
+                            SetWindowPos(
+                                cap,
+                                nullptr,
+                                cap_x,
+                                0,
+                                0,
+                                0,
+                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                        }
+                    }
+                    ctx->pending_pos_flush = true;
+                    SetTimer(hwnd, kFlushTimerId, kFlushDelayMs, nullptr);
+                    ctx->flush_timer_armed = true;
+                    return res;
+                }
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    return CallWindowProcW(ctx->appwin_wndproc, hwnd, msg, wParam, lParam);
 }
 
 auto color_reference(uint8_t alpha, uint8_t red, uint8_t green, uint8_t blue) {
@@ -234,6 +439,7 @@ extern "C" void* awtb_initialize(void* raw_hwnd) {
         const auto window_id_result = get_window_id(hwnd, &window_id);
         check_operation(ctx, window_id_result, L"Windowing_GetWindowIdFromWindow");
 
+        const auto prev_wndproc = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
         run_operation(ctx, L"AppWindow::GetFromWindowId", [&] {
             ctx->app_window = winrt::Microsoft::UI::Windowing::AppWindow::GetFromWindowId(window_id);
         });
@@ -248,11 +454,37 @@ extern "C" void* awtb_initialize(void* raw_hwnd) {
             ctx->title_bar.PreferredHeightOption(
                 winrt::Microsoft::UI::Windowing::TitleBarHeightOption::Tall);
         });
+        const auto appwin_wndproc = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
         refresh_metrics(ctx);
         ctx->hwnd = hwnd;
+        const UINT initial_dpi = GetDpiForWindow(hwnd);
+        ctx->last_dpi = initial_dpi > 0 ? initial_dpi : 96;
+        ctx->was_zoomed = IsZoomed(hwnd) != FALSE;
+        ctx->was_iconic = IsIconic(hwnd) != FALSE;
+        // On re-attach to the same HWND after shutdown, AppWindow's subclass remains active
+        // (prev_wndproc == appwin_wndproc), safely falling back without re-hooking.
+        if (prev_wndproc && appwin_wndproc && prev_wndproc != appwin_wndproc) {
+            ctx->prev_wndproc = prev_wndproc;
+            ctx->appwin_wndproc = appwin_wndproc;
+            if (SetPropW(hwnd, kBridgePropName, static_cast<HANDLE>(ctx))) {
+                SetLastError(ERROR_SUCCESS);
+                const auto replaced = SetWindowLongPtrW(
+                    hwnd,
+                    GWLP_WNDPROC,
+                    reinterpret_cast<LONG_PTR>(&bridge_wndproc));
+                if (replaced != 0 || GetLastError() == ERROR_SUCCESS) {
+                    ctx->wndproc_hooked = true;
+                } else {
+                    RemovePropW(hwnd, kBridgePropName);
+                }
+            }
+        }
         ctx->last_error.clear();
     }) != 0) {
-        if (ctx) delete ctx;
+        if (ctx) {
+            unhook_wndproc(ctx);
+            delete ctx;
+        }
         return nullptr;
     }
     return ctx;
@@ -278,6 +510,7 @@ extern "C" int awtb_set_theme(void* raw_ctx, int theme) {
 extern "C" int awtb_set_drag_rectangles(void* raw_ctx, const AwtbRect* rects, size_t count) {
     if (!raw_ctx) return 1;
     BridgeContext* ctx = static_cast<BridgeContext*>(raw_ctx);
+    maybe_flush_before_api(ctx, true);
     std::scoped_lock lock(ctx->mutex);
     return guard_call(ctx, [ctx, rects, count] {
         if (!refresh_metrics(ctx)) {
@@ -300,6 +533,7 @@ extern "C" int awtb_set_drag_rectangles(void* raw_ctx, const AwtbRect* rects, si
 extern "C" int awtb_get_metrics(void* raw_ctx, AwtbMetrics* metrics) {
     if (!raw_ctx) return 1;
     BridgeContext* ctx = static_cast<BridgeContext*>(raw_ctx);
+    maybe_flush_before_api(ctx);
     std::scoped_lock lock(ctx->mutex);
     return guard_call(ctx, [ctx, metrics] {
         if (!metrics || !refresh_metrics(ctx)) {
@@ -315,6 +549,7 @@ extern "C" int awtb_get_metrics(void* raw_ctx, AwtbMetrics* metrics) {
 extern "C" int awtb_get_diagnostics(void* raw_ctx, AwtbDiagnostics* diagnostics) {
     if (!raw_ctx) return 1;
     BridgeContext* ctx = static_cast<BridgeContext*>(raw_ctx);
+    maybe_flush_before_api(ctx);
     std::scoped_lock lock(ctx->mutex);
     return guard_call(ctx, [ctx, diagnostics] {
         if (!diagnostics || !ctx->hwnd || !refresh_metrics(ctx)) {
@@ -367,11 +602,15 @@ extern "C" const wchar_t* awtb_last_error(void* raw_ctx) {
 extern "C" void awtb_shutdown(void* raw_ctx) {
     if (!raw_ctx) return;
     BridgeContext* ctx = static_cast<BridgeContext*>(raw_ctx);
+    unhook_wndproc(ctx);
     {
         std::scoped_lock lock(ctx->mutex);
         ctx->title_bar = nullptr;
         ctx->app_window = nullptr;
         ctx->hwnd = nullptr;
+        ctx->caption_hwnd = nullptr;
+        ctx->prev_wndproc = nullptr;
+        ctx->appwin_wndproc = nullptr;
         ctx->last_error.clear();
     }
     delete ctx;

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Basic
+import "GridTitleMeasureCache.js" as TitleMeasureCache
 
 Item {
     id: cardRoot
@@ -140,6 +141,9 @@ Item {
     }
 
     // 1. Card Frame (112 x 132px: 20px Score Bar + 112px Jacket)
+    // Nothing in the card sets clip: each clipped item is its own scissor, which splits the Grid's draw
+    // batches (~150 clip roots per frame). Contents already fit their boxes; at fractional scales the
+    // score bar's bottom edge and the info chip's border are antialiased by MSAA instead of cut on a pixel row.
     Rectangle {
         id: cardFrame
         anchors.top: parent.top
@@ -148,7 +152,6 @@ Item {
         height: 132
         radius: 10
         color: "transparent"
-        clip: true
 
         // 1A. Top Score Bar (112 x 20px)
         Rectangle {
@@ -160,7 +163,6 @@ Item {
             topLeftRadius: 9
             topRightRadius: 9
             color: cardRoot.scoreBarBgColor
-            clip: true
 
             Text {
                 id: scoreTextLabel
@@ -191,7 +193,6 @@ Item {
             height: 112
             z: 1
             color: "transparent"
-            clip: true
 
             Image {
                 id: jacketImage
@@ -265,7 +266,11 @@ Item {
                     onClicked: function(mouse) {
                         mouse.accepted = true
                         if (typeof statisticsHandler !== "undefined" && statisticsHandler && cardRoot.packName) {
-                            statisticsHandler.selectPackByName(cardRoot.packName)
+                            // Through statistics_ui.qml's entry point so a mode switch runs under the page snapshot.
+                            if (typeof statsRoot !== "undefined" && statsRoot && typeof statsRoot.selectPackByName === "function")
+                                statsRoot.selectPackByName(cardRoot.packName)
+                            else
+                                statisticsHandler.selectPackByName(cardRoot.packName)
                         }
                     }
                 }
@@ -289,7 +294,6 @@ Item {
                 color: Theme.alpha(Theme.bgCard, 0.92)
                 border.color: Theme.borderCard
                 border.width: 1
-                clip: true
 
                 Text {
                     id: extraInfoLabel
@@ -367,7 +371,6 @@ Item {
                 color: Theme.alpha(Theme.bgCard, 0.92)
                 border.color: repDiffColor
                 border.width: 1
-                clip: true
 
                 readonly property var allDiffChips: (cardRoot.isSongCard && cardRoot.chartData && cardRoot.chartData.diffChips) ? cardRoot.chartData.diffChips : []
                 readonly property var repChipData: {
@@ -384,6 +387,20 @@ Item {
                         if (chips[i] && !chips[i].isRep) out.push(chips[i])
                     }
                     return out
+                }
+                // The non-representative levels as one StyledText string, each wrapped in its own colour: one Text
+                // instead of a Repeater of Texts, so rebinding a card to another chart creates and destroys no items.
+                // Levels are digits and "+" (no markup characters).
+                readonly property string otherChipsHtml: {
+                    var chips = otherDiffChips
+                    var parts = []
+                    for (var i = 0; i < chips.length; i++) {
+                        var c = chips[i]
+                        var key = String(c.diffColorTag || "").toLowerCase() === "ins" ? "ins" : Number(c.difficulty)
+                        var level = (c.level !== undefined && c.level !== null) ? String(c.level) : ""
+                        parts.push('<font color="' + String(Theme.getDiffColor(key)) + '">' + level + '</font>')
+                    }
+                    return parts.join(" ")
                 }
                 readonly property var repColorKey: {
                     if (repChipData) {
@@ -410,7 +427,7 @@ Item {
                         objectName: "diffChipOthers"
                         visible: diffChipBadge.otherDiffChips.length > 0
                         height: parent.height
-                        width: visible ? (othersTextRow.implicitWidth + 8) : 0
+                        width: visible ? (othersText.implicitWidth + 8) : 0
 
                         FontMetrics {
                             id: othersFontMetrics
@@ -418,25 +435,19 @@ Item {
                             font.weight: Font.ExtraBold
                         }
 
-                        Row {
-                            id: othersTextRow
+                        Text {
+                            id: othersText
+                            objectName: "diffChipOthersText"
                             anchors.horizontalCenter: parent.horizontalCenter
-                            // Cap-height center on the badge center; baseline of the Row's Texts = font ascent
+                            // Cap-height center on the badge center; baseline of the Text = font ascent
                             y: Theme.capCenterYFor(othersFontMetrics.font, othersFontMetrics.ascent, parent.height)
-                            spacing: 2
-                            layoutDirection: Qt.LeftToRight
-
-                            Repeater {
-                                model: diffChipBadge.otherDiffChips
-                                delegate: Text {
-                                    readonly property var chipDiff: String(modelData.diffColorTag || "").toLowerCase() === "ins" ? "ins" : Number(modelData.difficulty)
-                                    text: (modelData.level !== undefined && modelData.level !== null) ? String(modelData.level) : ""
-                                    font.pixelSize: 8
-                                    font.weight: Font.ExtraBold
-                                    font.letterSpacing: -0.16
-                                    color: Theme.getDiffColor(chipDiff)
-                                }
-                            }
+                            textFormat: Text.StyledText
+                            text: diffChipBadge.otherChipsHtml
+                            font.pixelSize: 8
+                            font.weight: Font.ExtraBold
+                            font.letterSpacing: -0.16
+                            // spacing: 2 between levels: a space (advance + letter spacing + word spacing) is 2px wide
+                            font.wordSpacing: 2 - othersFontMetrics.advanceWidth(" ") + 0.16
                         }
                     }
 
@@ -621,9 +632,18 @@ Item {
         property real lastLineEndX: 56
         property real lastLineY: 0
 
+        property string _measuringTitle: ""
+        property string _lastLaidOutTitle: ""
+
         readonly property string titleText: cardRoot.chartData && cardRoot.chartData.title ? String(cardRoot.chartData.title) : ""
-        onTitleTextChanged: {
-            if (titleText === "") {
+        function _titleCacheKey(t) {
+            return titleFontMetrics.font.family + "|" + titleFontMetrics.height + "|" + titleFontMetrics.descent + "|" + titleFontMetrics.advanceWidth("Wg") + "|" + t
+        }
+        function _applyTitleMeasurement() {
+            var t = titleArea.titleText
+            if (t === "") {
+                _measuringTitle = ""
+                _lastLaidOutTitle = ""
                 _lastLineNum = 0
                 _lastLineY = 0
                 _lastLineH = 0
@@ -631,8 +651,29 @@ Item {
                 _line2H = 0
                 lastLineEndX = 56
                 lastLineY = 0
+                return
+            }
+            var cached = TitleMeasureCache.get(_titleCacheKey(t))
+            if (cached) {
+                _measuringTitle = ""
+                _lastLineNum = cached.lastLineNum
+                _lastLineY = cached.lastLineY
+                _lastLineH = cached.lastLineH
+                _line2Y = cached.line2Y
+                _line2H = cached.line2H
+                lastLineEndX = cached.lastLineEndX
+                lastLineY = cached.lastLineYPos
+                return
+            }
+            _measuringTitle = t
+            if (titleMeasureText.text === t) {
+                titleMeasureText.forceLayout()
+            } else {
+                titleMeasureText.text = t
             }
         }
+        onTitleTextChanged: _applyTitleMeasurement()
+        Component.onCompleted: _applyTitleMeasurement()
 
         // Trailing group order: [flags][2px][heart]. The heart is shown for favorites and while the card is
         // hovered; when it is hidden its 16px slot is dropped so the flags alone sit inline or centered.
@@ -648,7 +689,11 @@ Item {
         readonly property bool _fitsInline: _hasTitle && (_lastLineNum <= 2) && (lastLineEndX - _inlineFlagShift + trailingWidth <= width)
         readonly property bool forceTwoLines: _hasTitle && !_fitsInline && (_lastLineNum >= 2)
         readonly property real lastLineShift: _fitsInline ? _inlineFlagShift : 0
-        onLastLineShiftChanged: songTitleText.forceLayout()
+        onLastLineShiftChanged: {
+            if (titleText !== "" && _lastLaidOutTitle === titleText) {
+                songTitleText.forceLayout()
+            }
+        }
         readonly property real trailingX: {
             if (!_hasTitle) return 48
             if (_fitsInline) return Math.max(0, lastLineEndX - _inlineFlagShift)
@@ -672,7 +717,7 @@ Item {
             id: titleMeasureText
             visible: false
             width: 112
-            text: titleArea.titleText
+            text: ""
             font.pixelSize: 10
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -688,7 +733,8 @@ Item {
             }
 
             onLineLaidOut: function(line) {
-                if (titleArea.titleText === "") return
+                var t = titleArea._measuringTitle
+                if (t === "" || text !== t) return
 
                 if (line.number === 0) {
                     titleArea._line2Y = line.y + line.height * 2
@@ -701,11 +747,21 @@ Item {
                 if (line.isLast) {
                     // AlignHCenter: line.x is the pre-alignment origin, so add the centering offset
                     var endX = line.x + (line.width + line.implicitWidth) / 2 + 2
+                    var ly = _heartYForLine(line.y, line.height)
                     titleArea._lastLineNum = line.number
                     titleArea._lastLineY = line.y
                     titleArea._lastLineH = line.height
                     titleArea.lastLineEndX = endX
-                    titleArea.lastLineY = _heartYForLine(line.y, line.height)
+                    titleArea.lastLineY = ly
+                    TitleMeasureCache.set(titleArea._titleCacheKey(t), {
+                        lastLineNum: line.number,
+                        lastLineY: line.y,
+                        lastLineH: line.height,
+                        line2Y: titleArea._line2Y,
+                        line2H: titleArea._line2H,
+                        lastLineEndX: endX,
+                        lastLineYPos: ly
+                    })
                 }
             }
         }
@@ -727,8 +783,11 @@ Item {
 
             // Shift the last line left so it and the inline flags are centered as one group
             onLineLaidOut: function(line) {
-                if (line.isLast && titleArea.lastLineShift > 0) {
-                    line.x -= titleArea.lastLineShift
+                if (line.isLast) {
+                    titleArea._lastLaidOutTitle = text
+                    if (titleArea.lastLineShift > 0) {
+                        line.x -= titleArea.lastLineShift
+                    }
                 }
             }
         }

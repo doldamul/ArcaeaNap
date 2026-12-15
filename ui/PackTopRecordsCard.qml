@@ -49,6 +49,10 @@ Rectangle {
     readonly property bool hasRecords: normalizedRecords.length > 0
     readonly property var firstRecordList: hasRecords ? [normalizedRecords[0]] : []
     readonly property var restRecords: normalizedRecords.length > 1 ? normalizedRecords.slice(1, 1 + maxSubRows) : []
+    // Rows are built once per record list; the card height only decides how many show. Slicing the
+    // Repeater model by maxSubRows rebuilt every row (and reloaded its thumbnail) each time a window
+    // resize crossed a row step.
+    readonly property var allRestRecords: normalizedRecords.length > 1 ? normalizedRecords.slice(1) : []
 
     implicitHeight: minTop5Height
     radius: 12
@@ -346,11 +350,12 @@ Rectangle {
             Layout.fillHeight: true
 
             Repeater {
-                model: cardRoot.restRecords
+                model: cardRoot.allRestRecords
 
                 Rectangle {
                     id: subRowRect
                     objectName: "topRecordRow"
+                    visible: index < cardRoot.maxSubRows
                     x: -6
                     y: Math.round(index * cardRoot.rowPitch)
                     width: rowsArea.width + 12

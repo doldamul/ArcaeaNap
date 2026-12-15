@@ -63,7 +63,7 @@ Once all updates since the last saved record have been viewed, the Synchronizati
 - Python 3.13+
 - Install required dependencies:
   ```bash
-  pip install "PyQt6>=6.9.0" playwright requests beautifulsoup4 google-auth google-auth-oauthlib google-api-python-client gspread keyring pywin32-ctypes cx_Freeze
+  pip install -c constraints.txt PyQt6 playwright requests beautifulsoup4 google-auth google-auth-oauthlib google-api-python-client gspread keyring pywin32-ctypes cx_Freeze
   playwright install chromium
   ```
 - Additional requirements for running from source or manual building:

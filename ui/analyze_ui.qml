@@ -606,7 +606,7 @@ Item {
                                 antialiasing: true
                                 smooth: true
                                 mipmap: true
-                                sourceSize: Qt.size(width * 2, height * 2)
+                                sourceSize: Qt.size(Math.ceil(100 * Theme.screenDpr), Math.ceil(100 * Theme.screenDpr))
                             }
                         }
 
@@ -635,7 +635,7 @@ Item {
                                 antialiasing: true
                                 smooth: true
                                 mipmap: true
-                                sourceSize: Qt.size(width * 2, height * 2)
+                                sourceSize: Qt.size(Math.ceil(90 * Theme.screenDpr), Math.ceil(90 * Theme.screenDpr))
                             }
                         }
 
@@ -664,7 +664,7 @@ Item {
                                 antialiasing: true
                                 smooth: true
                                 mipmap: true
-                                sourceSize: Qt.size(width * 2, height * 2)
+                                sourceSize: Qt.size(Math.ceil(150 * Theme.screenDpr), Math.ceil(150 * Theme.screenDpr))
                             }
                         }
                         
@@ -693,7 +693,7 @@ Item {
                                 antialiasing: true
                                 smooth: true
                                 mipmap: true
-                                sourceSize: Qt.size(width * 2, height * 2)
+                                sourceSize: Qt.size(Math.ceil(110 * Theme.screenDpr), Math.ceil(110 * Theme.screenDpr))
                             }
                         }
 
@@ -722,7 +722,7 @@ Item {
                                 antialiasing: true
                                 smooth: true
                                 mipmap: true
-                                sourceSize: Qt.size(width * 2, height * 2)
+                                sourceSize: Qt.size(Math.ceil(100 * Theme.screenDpr), Math.ceil(100 * Theme.screenDpr))
                             }
                         }
                     }

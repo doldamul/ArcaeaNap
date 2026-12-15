@@ -141,6 +141,7 @@ Item {
                 top10PumpTimer.stop()
                 homeRoot._pendingTop10Items = []
                 homeRoot._pendingTop10Index = 0
+                homeRoot._markHomeComplete()
             }
         }
     }
@@ -159,8 +160,18 @@ Item {
             _pendingTop10Index = 0
             if (_pendingTop10Items.length > 0) {
                 top10PumpTimer.start()
+            } else {
+                homeRoot._markHomeComplete()
             }
         })
+    }
+
+    // Perf timeline (no-op unless ARCAEANAP_PERF=1): the deferred home content is complete.
+    property bool _perfHomeMarked: false
+    function _markHomeComplete() {
+        if (_perfHomeMarked || typeof perfTrace === "undefined" || !perfTrace) return
+        _perfHomeMarked = true
+        perfTrace.mark("home_complete")
     }
 
     Connections {
@@ -173,6 +184,7 @@ Item {
     }
     
     Component.onCompleted: {
+        if (typeof perfTrace !== "undefined" && perfTrace) perfTrace.mark("home_qml_completed")
         loadProfile()
         if (settingsHandler) {
             homeRoot.showFriendCodeInProfile = settingsHandler.getShowFriendCode()
@@ -383,7 +395,7 @@ Item {
                                         color: Qt.rgba(Qt.color(potentialContainer.colorTheme).r, Qt.color(potentialContainer.colorTheme).g, Qt.color(potentialContainer.colorTheme).b, 0.05)
                                     }
 
-                                    layer.enabled: potentialContainer.visible && potentialContainer.starCount > 0
+                                    layer.enabled: potentialContainer.starCount > 0
                                     layer.effect: MultiEffect {
                                         shadowEnabled: true
                                         shadowColor: Qt.rgba(Qt.color(potentialContainer.colorTheme).r, Qt.color(potentialContainer.colorTheme).g, Qt.color(potentialContainer.colorTheme).b, 0.2)
@@ -402,7 +414,7 @@ Item {
                                                 color: potentialContainer.colorTheme
                                                 size: 14
                                                 
-                                                layer.enabled: potentialContainer.visible && potentialContainer.starCount > 0
+                                                layer.enabled: potentialContainer.starCount > 0
                                                 layer.effect: MultiEffect {
                                                     shadowEnabled: true
                                                     shadowColor: Qt.rgba(Qt.color(potentialContainer.colorTheme).r, Qt.color(potentialContainer.colorTheme).g, Qt.color(potentialContainer.colorTheme).b, 0.5)
@@ -575,113 +587,100 @@ Item {
                     z: 1
                     clip: true
 
-                    // Rounded mask + 좌우 페이드 그라데이션 분기 처리
-                    Item {
-                        id: profileImageMaskItem
+                    // 프로필 이미지: 마스크 레이어는 이미지 경로 설정 여부(안정 상태)만 따른다 (QML 원칙 8).
+                    // 로딩 중에는 이미지 opacity만 0이 되어 빈 마스크가 그려진다.
+                    MaskedImageLayer {
+                        id: profileImageLayer
                         anchors.fill: parent
-                        visible: false
-                        layer.enabled: profileImageHome.visible
-                        layer.smooth: true
-                        layer.samples: 4
+                        active: profileImagePath !== ""
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1.0
+                        // Rounded mask + 좌우 페이드 그라데이션 분기 처리
+                        maskData: [
+                            // 기존의 비대칭형 그라데이션 마스크 (텍스트가 있을 때)
+                            Rectangle {
+                                id: standardMaskRect
+                                anchors.fill: parent
+                                radius: 30
+                                antialiasing: true
+                                smooth: true
+                                opacity: homeRoot.isProfileInfoEmpty ? 0 : 1
 
-                        // 기존의 비대칭형 그라데이션 마스크 (텍스트가 있을 때)
-                        Rectangle {
-                            id: standardMaskRect
-                            anchors.fill: parent
-                            radius: 30
-                            antialiasing: true
-                            smooth: true
-                            opacity: homeRoot.isProfileInfoEmpty ? 0 : 1
-
-                            // 프로필 텍스트 영역 침범 너비를 동적으로 계산하여 그라데이션 위치 자동 확장
-                            property real overlapRatio: {
-                                if (!profileInfoCol) return 0;
-                                var textEnd = profileCardRect.width * 0.1 + profileInfoCol.implicitWidth;
-                                var imageStart = profileCardRect.width * 0.4;
-                                var overlap = textEnd - imageStart;
-                                return overlap / profileImageClipArea.width;
-                            }
+                                // 프로필 텍스트 영역 침범 너비를 동적으로 계산하여 그라데이션 위치 자동 확장
+                                property real overlapRatio: {
+                                    if (!profileInfoCol) return 0;
+                                    var textEnd = profileCardRect.width * 0.1 + profileInfoCol.implicitWidth;
+                                    var imageStart = profileCardRect.width * 0.4;
+                                    var overlap = textEnd - imageStart;
+                                    return overlap / profileImageClipArea.width;
+                                }
                             
-                            property real fadeEndRatio: {
-                                // 텍스트 끝나는 지점에서 좀 더 넉넉한 여유(약 12% 가량)를 두고 100% 선명해지도록 설정
-                                var end = Math.max(0.2, standardMaskRect.overlapRatio + 0.12); 
-                                return Math.min(0.85, end);
-                            }
-                            property real fullyOpaqueRatio: {
-                                // 꼬리를 0.15 비율(전체 너비의 약 15%)까지 더 길게 빼서 극도로 완만하게 연장합니다.
-                                return Math.min(0.92, standardMaskRect.fadeEndRatio + 0.15);
-                            }
+                                property real fadeEndRatio: {
+                                    // 텍스트 끝나는 지점에서 좀 더 넉넉한 여유(약 12% 가량)를 두고 100% 선명해지도록 설정
+                                    var end = Math.max(0.2, standardMaskRect.overlapRatio + 0.12); 
+                                    return Math.min(0.85, end);
+                                }
+                                property real fullyOpaqueRatio: {
+                                    // 꼬리를 0.15 비율(전체 너비의 약 15%)까지 더 길게 빼서 극도로 완만하게 연장합니다.
+                                    return Math.min(0.92, standardMaskRect.fadeEndRatio + 0.15);
+                                }
 
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
                                 
-                                // 초중반에 미리 선명도(알파값)를 끌어올려 끝단에서 튀는 현상을 막는 Ease-Out 형태의 곡선입니다.
-                                GradientStop { position: 0;                                  color: "transparent" } // 0%
-                                GradientStop { position: standardMaskRect.fadeEndRatio * 0.10;       color: Theme.mask10 } // 10% (기존 5%보다 진하게)
-                                GradientStop { position: standardMaskRect.fadeEndRatio * 0.20;       color: Theme.borderOverlay } // 20%
-                                GradientStop { position: standardMaskRect.fadeEndRatio * 0.35;       color: Theme.mask35 } // 35%
-                                GradientStop { position: standardMaskRect.fadeEndRatio * 0.50;       color: Theme.mask50 } // 50% (기존 30%에서 대폭 끌어올림)
-                                GradientStop { position: standardMaskRect.fadeEndRatio * 0.65;       color: Theme.mask65 } // 65%
-                                GradientStop { position: standardMaskRect.fadeEndRatio * 0.80;       color: Theme.mask80 } // 80%
-                                GradientStop { position: standardMaskRect.fadeEndRatio * 0.90;       color: Theme.mask88 } // 88%
-                                GradientStop { position: standardMaskRect.fadeEndRatio;              color: Theme.mask90 } // 90% (연장 구간 초입에 이미 거의 다 선명해짐)
+                                    // 초중반에 미리 선명도(알파값)를 끌어올려 끝단에서 튀는 현상을 막는 Ease-Out 형태의 곡선입니다.
+                                    GradientStop { position: 0;                                  color: "transparent" } // 0%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio * 0.10;       color: Theme.mask10 } // 10% (기존 5%보다 진하게)
+                                    GradientStop { position: standardMaskRect.fadeEndRatio * 0.20;       color: Theme.borderOverlay } // 20%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio * 0.35;       color: Theme.mask35 } // 35%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio * 0.50;       color: Theme.mask50 } // 50% (기존 30%에서 대폭 끌어올림)
+                                    GradientStop { position: standardMaskRect.fadeEndRatio * 0.65;       color: Theme.mask65 } // 65%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio * 0.80;       color: Theme.mask80 } // 80%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio * 0.90;       color: Theme.mask88 } // 88%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio;              color: Theme.mask90 } // 90% (연장 구간 초입에 이미 거의 다 선명해짐)
                                 
-                                // 연장 꼬리 구간: 이미 90%까지 도달해 있으므로, 남은 10%의 투명도만 아주 얕고 길게 펴발라 끝이 튀는 현상을 방지
-                                GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.2; color: Theme.mask92 } // 92%
-                                GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.4; color: Theme.mask94 } // 94%
-                                GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.6; color: Theme.mask96 } // 96%
-                                GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.8; color: Theme.mask98 } // 98%
-                                GradientStop { position: standardMaskRect.fullyOpaqueRatio;                                                         color: Theme.mask100 } // 100% 완전 선명
+                                    // 연장 꼬리 구간: 이미 90%까지 도달해 있으므로, 남은 10%의 투명도만 아주 얕고 길게 펴발라 끝이 튀는 현상을 방지
+                                    GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.2; color: Theme.mask92 } // 92%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.4; color: Theme.mask94 } // 94%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.6; color: Theme.mask96 } // 96%
+                                    GradientStop { position: standardMaskRect.fadeEndRatio + (standardMaskRect.fullyOpaqueRatio - standardMaskRect.fadeEndRatio) * 0.8; color: Theme.mask98 } // 98%
+                                    GradientStop { position: standardMaskRect.fullyOpaqueRatio;                                                         color: Theme.mask100 } // 100% 완전 선명
                                 
-                                // 우측 코너 페이드: 시각적으로 완전히 투명해진 것처럼 보이지만,
-                                // 너무 일찍 이미지가 사라져버리는 현상을 막기 위해 끝단 투명도를 0%가 아닌 5~10% 수준으로 살짝 남깁니다.
-                                GradientStop { position: 0.920;                              color: Theme.mask100 } // 100% 선명
-                                GradientStop { position: 0.950;                              color: Theme.mask70 } // 70%
-                                GradientStop { position: 0.975;                              color: Theme.mask40 } // 40%
-                                GradientStop { position: 1.000;                              color: Theme.mask10 } // 약 10% 불투명 (거의 투명하게 보이지만 형태의 끝단까지 형체가 유지됨)
+                                    // 우측 코너 페이드: 시각적으로 완전히 투명해진 것처럼 보이지만,
+                                    // 너무 일찍 이미지가 사라져버리는 현상을 막기 위해 끝단 투명도를 0%가 아닌 5~10% 수준으로 살짝 남깁니다.
+                                    GradientStop { position: 0.920;                              color: Theme.mask100 } // 100% 선명
+                                    GradientStop { position: 0.950;                              color: Theme.mask70 } // 70%
+                                    GradientStop { position: 0.975;                              color: Theme.mask40 } // 40%
+                                    GradientStop { position: 1.000;                              color: Theme.mask10 } // 약 10% 불투명 (거의 투명하게 보이지만 형태의 끝단까지 형체가 유지됨)
+                                }
+                            },
+
+                            // 신규 대칭형 그라데이션 마스크 (텍스트가 없을 때)
+                            Rectangle {
+                                id: symmetricMaskRect
+                                anchors.fill: parent
+                                radius: 30
+                                antialiasing: true
+                                smooth: true
+                                opacity: homeRoot.isProfileInfoEmpty ? 1 : 0
+
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                
+                                    // 좌측의 짧은 페이드 (절반으로 줄임)
+                                    GradientStop { position: 0.000;                              color: Theme.mask10 }
+                                    GradientStop { position: 0.0125;                             color: Theme.mask40 }
+                                    GradientStop { position: 0.025;                              color: Theme.mask70 }
+                                    GradientStop { position: 0.040;                              color: Theme.mask100 }
+                                
+                                    // 우측의 짧은 페이드 (절반으로 줄임)
+                                    GradientStop { position: 0.960;                              color: Theme.mask100 }
+                                    GradientStop { position: 0.975;                              color: Theme.mask70 }
+                                    GradientStop { position: 0.9875;                             color: Theme.mask40 }
+                                    GradientStop { position: 1.000;                              color: Theme.mask10 }
+                                }
                             }
-                        }
-
-                        // 신규 대칭형 그라데이션 마스크 (텍스트가 없을 때)
-                        Rectangle {
-                            id: symmetricMaskRect
-                            anchors.fill: parent
-                            radius: 30
-                            antialiasing: true
-                            smooth: true
-                            opacity: homeRoot.isProfileInfoEmpty ? 1 : 0
-
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                
-                                // 좌측의 짧은 페이드 (절반으로 줄임)
-                                GradientStop { position: 0.000;                              color: Theme.mask10 }
-                                GradientStop { position: 0.0125;                             color: Theme.mask40 }
-                                GradientStop { position: 0.025;                              color: Theme.mask70 }
-                                GradientStop { position: 0.040;                              color: Theme.mask100 }
-                                
-                                // 우측의 짧은 페이드 (절반으로 줄임)
-                                GradientStop { position: 0.960;                              color: Theme.mask100 }
-                                GradientStop { position: 0.975;                              color: Theme.mask70 }
-                                GradientStop { position: 0.9875;                             color: Theme.mask40 }
-                                GradientStop { position: 1.000;                              color: Theme.mask10 }
-                            }
-                        }
-                    }
-
-                    // 이미지 콘텐츠 (라운드 마스크 적용, 세로 꽉 채운 뒤 가로는 비율 유지)
-                    Item {
-                        id: profileImageContentWrapper
-                        anchors.fill: parent
-                        layer.enabled: profileImageHome.visible
-                        layer.smooth: true
-                        layer.samples: 4
-                        layer.effect: MultiEffect {
-                            maskEnabled: true
-                            maskSource: profileImageMaskItem
-                            maskThresholdMin: 0.5
-                            maskSpreadAtMin: 1.0
-                        }
+                        ]
 
                         // 세로 꽉 채움 우선: 높이=영역 높이, 너비=비율에 따라 확장 (중앙 정렬해 넘치는 부분 clip)
                         Item {
@@ -702,13 +701,15 @@ Item {
                                 fillMode: Image.PreserveAspectFit
                                 mipmap: true
                                 smooth: true
-                                visible: status === Image.Ready
+                                retainWhileLoading: true
+                                // Hidden while loading by opacity; the mask layers do not follow it.
+                                opacity: status === Image.Ready ? 1 : 0
                             }
 
                             Rectangle {
                                 anchors.fill: parent
                                 color: "transparent"
-                                visible: profileImagePath !== "" && !profileImageHome.visible
+                                visible: profileImagePath !== "" && profileImageHome.status !== Image.Ready
                             }
                         }
                     }
@@ -877,7 +878,7 @@ Item {
                                         mipmap: true
                                         antialiasing: true
                                         smooth: true // Keep smooth scaling for image quality, user likely meant edge AA
-                                        sourceSize: Qt.size(width * 2, height * 2)
+                                        sourceSize: Qt.size(Math.ceil(thumbSize * Theme.screenDpr), Math.ceil(thumbSize * Theme.screenDpr))
                                         visible: status === Image.Ready
                                     }
                                     

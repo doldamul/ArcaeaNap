@@ -569,9 +569,9 @@ Window {
                         Item { Layout.fillWidth: true }
 
                         ThemeModeSelector {
-                            mode: typeof themeHandler === "undefined" ? "system" : themeHandler.themeMode
+                            mode: typeof themeHandler === "undefined" || !themeHandler ? "system" : themeHandler.themeMode
                             onModeRequested: function(requestedMode) {
-                                if (typeof themeHandler !== "undefined")
+                                if (typeof themeHandler !== "undefined" && themeHandler)
                                     themeHandler.setThemeMode(requestedMode)
                             }
                         }

@@ -63,7 +63,7 @@ ArcaeaNap은 빠르고 편리한 Arcaea 플레이 기록 뷰어입니다. Arcaea
 - Python 3.13 이상
 - 필수 패키지 설치:
   ```bash
-  pip install "PyQt6>=6.9.0" playwright requests beautifulsoup4 google-auth google-auth-oauthlib google-api-python-client gspread keyring pywin32-ctypes cx_Freeze
+  pip install -c constraints.txt PyQt6 playwright requests beautifulsoup4 google-auth google-auth-oauthlib google-api-python-client gspread keyring pywin32-ctypes cx_Freeze
   playwright install chromium
   ```
 - 소스 코드 실행 및 직접 빌드를 위한 추가 요구사항:

@@ -27,8 +27,8 @@ ApplicationWindow {
     // NOTE: ApplicationWindow.visibility starts as Hidden until explicitly shown.
     property bool isNativeBridgeReady: nativeBridge ? nativeBridge.available : false
     visible: usesAppWindowTitleBar
-             ? (nativeBridge.available || nativeBridgeFallbackVisible)
-             : (!usesMacCocoaWindow || nativeBridge.available || nativeBridgeFallbackVisible)
+             ? (isNativeBridgeReady || nativeBridgeFallbackVisible)
+             : (!usesMacCocoaWindow || isNativeBridgeReady || nativeBridgeFallbackVisible)
     title: "ArcaeaNap"
     color: Theme.bgWindow
     flags: usesAppWindowTitleBar ? Qt.Window : Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
@@ -109,6 +109,17 @@ ApplicationWindow {
         showWindow(ossLicensesWindow)
     }
 
+    // External data refresh for the Statistics tab: crossfade when it is the active tab (statistics_ui
+    // refreshDataWithTransition), apply immediately when it is hidden on another tab.
+    function refreshStatisticsData() {
+        if (!statisticsHandler) return
+        if (window.currentTab === 2 && typeof statisticsTabLoader !== "undefined" && statisticsTabLoader && statisticsTabLoader.item && typeof statisticsTabLoader.item.refreshDataWithTransition === "function") {
+            statisticsTabLoader.item.refreshDataWithTransition()
+        } else {
+            statisticsHandler.refreshData()
+        }
+    }
+
     function updateNativeDragRegions() {
         if (!usesAppWindowTitleBar || !isNativeBridgeReady) return;
         const dragLeft = window.titleBarLeftInset;
@@ -155,8 +166,17 @@ ApplicationWindow {
             nativeBridge.setDragRectangles(dragRects);
         }
     }
-    onWidthChanged: { Qt.callLater(updateNativeDragRegions); }
-    onHeightChanged: { Qt.callLater(updateNativeDragRegions); }
+    Timer {
+        id: dragRegionResizeTimer
+        interval: 130
+        repeat: false
+        onTriggered: window.updateNativeDragRegions()
+    }
+    onWidthChanged: {
+        if (usesAppWindowTitleBar && isNativeBridgeReady) {
+            dragRegionResizeTimer.restart()
+        }
+    }
     onCurrentTabChanged: { Qt.callLater(updateNativeDragRegions); }
     Connections {
         target: nativeBridge
@@ -180,6 +200,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        if (typeof perfTrace !== "undefined" && perfTrace) perfTrace.mark("main_qml_completed")
         bridgeManager.attachBridgeStyle(mainNativeBridge, window, 1)
         if (nativeBridge && !nativeBridge.available) {
             nativeBridgeFallbackVisible = true
@@ -274,6 +295,7 @@ ApplicationWindow {
         Item {
             id: updateNotice
             visible: !!updateHandler && updateHandler.phase === "available"
+            onVisibleChanged: Qt.callLater(window.updateNativeDragRegions)
             anchors.left: brandContainer.right
             anchors.leftMargin: 12
             anchors.verticalCenter: navBarContent.verticalCenter
@@ -342,6 +364,7 @@ ApplicationWindow {
             }
 
             visible: sheetAvailable && window.width > 800 && showShortcut
+            onVisibleChanged: Qt.callLater(window.updateNativeDragRegions)
             anchors.left: parent.left
             anchors.leftMargin: {
                 var base = updateNotice.visible ? (updateNotice.x + updateNotice.width)
@@ -702,6 +725,7 @@ ApplicationWindow {
     // 현재 currentTab 값에 따라 보여주는 페이지가 바뀝니다.
     Item {
         id: contentArea
+        objectName: "contentArea"
         anchors.top: navBar.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
@@ -713,13 +737,38 @@ ApplicationWindow {
             property int tabIndex: 0 // 이 탭의 고유 번호
             property bool wasLoaded: false
             asynchronous: true
-            
-            anchors.fill: parent
+            x: 0
+            y: 0
 
             function prewarm() { if (!wasLoaded) wasLoaded = true }
             
             // 첫 진입 시점까지 로드를 지연하고, 한 번 로드된 이후에는 언로드하지 않고 유지
             active: window.currentTab === tabIndex || wasLoaded
+
+            // 리사이즈 중 숨겨진 비활성 프리웜 탭의 레이아웃 재계산을 차단하고, 탭 진입·표시 중에만 부모 크기를 추적
+            readonly property bool trackParentSize: window.currentTab === tabIndex || visible
+            onActiveChanged: {
+                if (active && !trackParentSize && parent) {
+                    width = parent.width
+                    height = parent.height
+                }
+            }
+            Binding on width {
+                value: tabLoader.parent ? tabLoader.parent.width : 0
+                when: tabLoader.trackParentSize
+                restoreMode: Binding.RestoreNone
+            }
+            Binding on height {
+                value: tabLoader.parent ? tabLoader.parent.height : 0
+                when: tabLoader.trackParentSize
+                restoreMode: Binding.RestoreNone
+            }
+            onLoaded: {
+                if (!trackParentSize && parent && (width <= 0 || height <= 0)) {
+                    width = parent.width
+                    height = parent.height
+                }
+            }
             
             Connections {
                 target: window
@@ -764,6 +813,31 @@ ApplicationWindow {
             id: analyzeTabLoader
             source: "analyze_ui.qml"
             tabIndex: 1
+
+            // 4차 유휴 프리웜: 3차(Analyze) 완료 후 유휴 시점에 Statistics Grid 뷰를 비동기 프리웜해
+            // 최초 List -> Grid 전환의 동기 생성 지연을 없앤다.
+            Timer {
+                id: gridPrewarmDelayTimer
+                interval: 400
+                repeat: false
+                onTriggered: {
+                    if (typeof statisticsTabLoader !== "undefined" && statisticsTabLoader && statisticsTabLoader.item && typeof statisticsTabLoader.item.prewarmGridViews === "function") {
+                        statisticsTabLoader.item.prewarmGridViews()
+                    }
+                }
+            }
+
+            // Perf timeline (no-op unless ARCAEANAP_PERF=1): the 3-stage idle prewarm is done.
+            onStatusChanged: {
+                if (status === Loader.Ready) {
+                    if (typeof perfTrace !== "undefined" && perfTrace) {
+                        perfTrace.mark("prewarm_done")
+                    }
+                    Qt.callLater(function() {
+                        gridPrewarmDelayTimer.start()
+                    })
+                }
+            }
         }
 
         // 3. Statistics 페이지
@@ -812,9 +886,7 @@ ApplicationWindow {
             if (statsHandler) {
                 statsHandler.refreshStats()
             }
-            if (statisticsHandler) {
-                statisticsHandler.refreshData()
-            }
+            window.refreshStatisticsData()
             if (profileHandler) {
                 profileHandler.refreshProfile()
             }
@@ -829,22 +901,18 @@ ApplicationWindow {
             songDbUpdateModal.close()
             if (success) {
                 if (statsHandler) statsHandler.refreshStats()
-                if (statisticsHandler) statisticsHandler.refreshData()
+                window.refreshStatisticsData()
             } else {
                 songDbErrorText.text = message
                 songDbErrorPopup.open()
             }
         }
         function onSongTitleLanguageChanged() {
-            if (statisticsHandler) {
-                statisticsHandler.refreshData()
-            }
+            window.refreshStatisticsData()
         }
         function onUiLanguageChanged() {
             // Grid tier titles / list values are built in Python with the active translator.
-            if (statisticsHandler) {
-                statisticsHandler.refreshData()
-            }
+            window.refreshStatisticsData()
         }
     }
 
@@ -1076,9 +1144,7 @@ ApplicationWindow {
                 if (statsHandler) {
                     statsHandler.refreshStats()
                 }
-                if (statisticsHandler) {
-                    statisticsHandler.refreshData()
-                }
+                window.refreshStatisticsData()
             }
         }
         function onErrorOccurred(msg) {
@@ -1106,9 +1172,7 @@ ApplicationWindow {
             if (statsHandler) {
                 statsHandler.refreshStats()
             }
-            if (statisticsHandler) {
-                statisticsHandler.refreshData()
-            }
+            window.refreshStatisticsData()
         }
         function onSessionReset(message) {
             toastText.text = message

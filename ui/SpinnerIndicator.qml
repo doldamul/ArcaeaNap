@@ -16,6 +16,10 @@ import QtQuick
  *   }
  *
  * running이 false이면 자동으로 visible: false가 되어 표시와 애니메이션이 동시에 제어된다.
+ *
+ * 회전은 실제로 보일 때만 돈다(running && 아이템이 보임 && 창이 보임). 숨겨진 창이나
+ * 숨겨진 부모 아래에서 무한 애니메이션이 돌면 QML 애니메이션 드라이버가 멈추지 않아
+ * 메인 창이 조작 없이 매 프레임 다시 그려진다 (2026-12-07 성능 측정, 미리 만든 설정창).
  */
 Canvas {
     id: spinnerCanvas
@@ -44,7 +48,9 @@ Canvas {
         to: 360
         duration: 1000
         loops: Animation.Infinite
-        running: spinnerCanvas.running
+        // `visible` is the effective visibility (false under a hidden ancestor).
+        running: spinnerCanvas.running && spinnerCanvas.visible
+                 && spinnerCanvas.Window.window !== null && spinnerCanvas.Window.window.visible
     }
 
     onAvailableChanged: if (available) requestPaint()

@@ -53,7 +53,7 @@ Item {
     property var _trackpad: TrackpadSnap.createTracker(trackpadSnapDistance)
     property double _lastWheelTime: 0
 
-    readonly property var snapPoints: {
+    function _computeSnapPoints() {
         var n = tierCount
         if (n <= 0) return []
         var maxL = leftMaxOffset
@@ -267,7 +267,7 @@ Item {
         repeat: false
         onTriggered: {
             if (!gridListRoot._leftDriving) return
-            var res = gridListRoot._trackpad.settleTimeout(gridListRoot._leftY, gridListRoot.snapPoints)
+            var res = gridListRoot._trackpad.settleTimeout(gridListRoot._leftY, gridListRoot._computeSnapPoints())
             if (res.action === "snap") {
                 gridListRoot._startLeftTrackpadSnap(res.target, res.velocity)
             }
@@ -429,7 +429,7 @@ Item {
         if (rawDelta === 0) {
             if (!useTrackpad) return
             var curPos = gridListRoot._leftDriving ? gridListRoot._leftY : gridListRoot.leftOffset
-            var res0 = gridListRoot._trackpad.feed(phase, 0, curPos, gridListRoot.snapPoints)
+            var res0 = gridListRoot._trackpad.feed(phase, 0, curPos, gridListRoot._computeSnapPoints())
             if (res0.action === "settle") {
                 leftTrackpadSettleTimer.restart()
             } else if (res0.action === "snap") {
@@ -519,7 +519,7 @@ Item {
                 gridListRoot._leftDriving = true
             }
             if (useTrackpad) {
-                var res = gridListRoot._trackpad.feed(phase, -rawDelta, gridListRoot._leftY, gridListRoot.snapPoints)
+                var res = gridListRoot._trackpad.feed(phase, -rawDelta, gridListRoot._leftY, gridListRoot._computeSnapPoints())
                 if (res.action === "apply") {
                     leftTrackpadSettleTimer.stop()
                     leftTrackpadSnapAnim.stop()
@@ -556,7 +556,7 @@ Item {
                 var curL = animRunning ? leftWheelAnim.to : gridListRoot._leftY
                 var rawTargetL = curL - delta
                 var targetL = (!withinBurst && !animRunning)
-                    ? gridListRoot.snapWheelTarget(curL, rawTargetL, gridListRoot.snapPoints)
+                    ? gridListRoot.snapWheelTarget(curL, rawTargetL, gridListRoot._computeSnapPoints())
                     : rawTargetL
                 var nextL = Math.max(0, Math.min(maxL, targetL))
                 leftWheelAnim.stop()
@@ -621,8 +621,9 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     if (packDashboard.slotIndex >= 0) {
+                        var wasLocked = gridListRoot.scrollLocked
                         gridListRoot.groupActivated(packDashboard.slotIndex)
-                        gridListRoot.scrollToGroup(packDashboard.slotIndex)
+                        if (!wasLocked) gridListRoot.scrollToGroup(packDashboard.slotIndex)
                     }
                 }
             }
@@ -1032,8 +1033,9 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     if (dashboardBody.slotIndex >= 0) {
+                        var wasLocked = gridListRoot.scrollLocked
                         gridListRoot.groupActivated(dashboardBody.slotIndex)
-                        gridListRoot.scrollToGroup(dashboardBody.slotIndex)
+                        if (!wasLocked) gridListRoot.scrollToGroup(dashboardBody.slotIndex)
                     }
                 }
             }

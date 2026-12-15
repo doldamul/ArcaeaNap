@@ -7,7 +7,8 @@ import os
 import sys
 import time
 
-import requests
+# requests (~0.18 s to import) is imported inside the functions that use it: this module is imported at
+# every app start (update_handler) while the update check itself runs later on a worker thread.
 
 from PyQt6.QtCore import QCoreApplication
 
@@ -72,6 +73,8 @@ class UpdateCheckResult:
 
 
 def humanize_error(exc: Exception, status: int | None = None) -> str:
+    import requests
+
     if status == 403:
         return QCoreApplication.translate("UpdateService", "GitHub rate limit reached. Please try again shortly.")
     if status == 404:
@@ -106,6 +109,8 @@ def _parse_release(data: dict) -> LatestRelease:
 
 
 def fetch_latest_release() -> LatestRelease:
+    import requests
+
     headers = {
         "User-Agent": f"ArcaeaNap/{app_build_info.APP_VERSION}",
         "Accept": "application/vnd.github+json",
@@ -161,6 +166,8 @@ def select_download(latest: LatestRelease, *, frozen: bool, platform: str) -> Do
 
 
 def check_for_update(current_version: str | None = None) -> UpdateCheckResult:
+    import requests
+
     current = current_version or app_build_info.APP_VERSION
     try:
         latest = fetch_latest_release()
@@ -188,6 +195,8 @@ def download_file(url, dest_path, *, progress_cb=None, cancel_check=None,
     """url을 dest_path+'.part'에 스트리밍 저장 후 dest_path로 rename.
     progress_cb(transferred:int, total:int|None, bps:float) 청크마다 호출.
     cancel_check()가 True면 .part 삭제 후 DownloadCancelled. 예외 시 .part 정리."""
+    import requests
+
     headers = {"User-Agent": f"ArcaeaNap/{app_build_info.APP_VERSION}"}
     part = dest_path + ".part"
     os.makedirs(os.path.dirname(dest_path) or ".", exist_ok=True)

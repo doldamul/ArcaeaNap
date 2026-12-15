@@ -1,5 +1,31 @@
 """ArcaeaNap 앱 엔트리포인트."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from handlers.theme_handler import ThemeHandler
+
+# Imported first so its anchor (t=0) is as close to interpreter start as possible.
+from utils import perf_trace
+from utils import cold_start
+
 import sys
+
+# `--cold` / `--startup-report` (utils/cold_start.py). `--cold` relaunches the app as a fresh
+# process after dropping the OS file cache, so this process stops here.
+sys.argv, _cold_requested, _ = cold_start.strip_flags(sys.argv)
+if __name__ == "__main__" and _cold_requested:
+    sys.exit(cold_start.run_cold(sys.argv))
+
+from utils import font_prewarm
+from utils import gpu_prewarm
+
+# Before the PyQt imports: native work on ctypes threads (no GIL) while Python imports run.
+font_prewarm.start()  # DirectWrite system font collection
+gpu_prewarm.start()  # display driver, loaded by Qt's first window
+
+
 import os
 
 from PyQt6.QtGui import QGuiApplication, QSurfaceFormat, QIcon, QImageReader, QPixmap, QFont, QFontDatabase
@@ -13,19 +39,6 @@ from utils.app_fonts import (
     CONTEXT_KEY_BASE_UI_FONT,
     CONTEXT_KEY_UI_FALLBACK_FONT,
 )
-from utils.app_language import AppLanguage, default_i18n_dir
-from utils.configuration import config
-from handlers.startup_handler import StartupHandler
-from handlers.analysis_handler import AnalysisHandler
-from handlers.stats_handler import StatsHandler
-from handlers.statistics_handler import StatisticsHandler
-from handlers.profile_handler import ProfileHandler
-from handlers.settings_handler import SettingsHandler
-from handlers.theme_handler import ThemeHandler
-from handlers.update_handler import UpdateHandler
-from services.about_service import build_about_context
-from utils.native_frame_windows import NativeTitleBarController
-from utils.native_frame_mac import MacWindowController
 try:
     from utils.embedded_app_icon import get_embedded_app_icon
 except Exception:
@@ -116,6 +129,16 @@ def _configure_text_antialiasing():
         os.environ.setdefault("QSG_DISTANCEFIELD_ANTIALIASING", "gray")
 
 
+def _configure_swapchain():
+    # Windows resize: DWM drops nearly every flip-model present whose buffer no longer
+    # matches the window size, so the window stops updating while it is resized (PresentMon:
+    # 9-23% of presents shown). The blit swapchain is shown 75-83% of the time with the same
+    # frame cost; scroll, transitions and startup do not change. Must run before
+    # QGuiApplication is created; an explicit user value wins.
+    if sys.platform == "win32":
+        os.environ.setdefault("QT_D3D_NO_FLIP", "1")
+
+
 class BridgeManager(QObject):
     def __init__(self, theme_handler: ThemeHandler, parent=None):
         super().__init__(parent)
@@ -127,6 +150,8 @@ class BridgeManager(QObject):
             return
 
         try:
+            first_attach = not getattr(self, "_perf_attached", False)
+            self._perf_attached = True
             win_id = int(qml_window.winId())
             window_attach = getattr(bridge, "attach_window", None)
             if callable(window_attach):
@@ -136,16 +161,38 @@ class BridgeManager(QObject):
 
             if not attached:
                 print(f"[BridgeManager] Failed to attach bridge: {bridge.errorMessage}")
+            if first_attach:
+                perf_trace.mark("bridge_attached", ok=bool(attached))
         except Exception as e:
             print(f"[BridgeManager] attach error: {e}")
 
 
+def _msaa_samples() -> int:
+    # MSAA 4x. 8x cost ~20% resize frame time (p95 home 36.9 -> 30.7 ms, chart grid
+    # 50.9 -> 40.0 ms at 175%) with no visible difference; 0x loses edge smoothing on
+    # rounded cards and rotated shapes that do not set `antialiasing`.
+    samples = 4
+    if perf_trace.ENABLED and os.environ.get("ARCAEANAP_PERF_MSAA"):
+        samples = int(os.environ["ARCAEANAP_PERF_MSAA"])  # perf experiments only
+    return samples
+
+
+def _qt_scale_factor() -> float:
+    try:
+        value = float(os.environ.get("QT_SCALE_FACTOR", "") or 1.0)
+    except ValueError:
+        return 1.0
+    return value if value > 0 else 1.0
+
+
 def main():
+    perf_trace.mark("imports_done")
     _set_windows_app_user_model_id()
     _configure_text_antialiasing()
+    _configure_swapchain()
 
     fmt = QSurfaceFormat()
-    fmt.setSamples(8)  # MSAA 8x
+    fmt.setSamples(_msaa_samples())
     QSurfaceFormat.setDefaultFormat(fmt)
 
 
@@ -153,6 +200,7 @@ def main():
     uses_mac_cocoa_window = sys.platform == "darwin"
 
     app = QGuiApplication(sys.argv)
+    perf_trace.mark("qt_app_created")
     if uses_mac_cocoa_window:
         # macOS maps 1pt to ~1px (72dpi), so 9pt renders much smaller than on
         # Windows (Segoe UI 9pt ~= 12px). Use the system UI font with an explicit
@@ -177,8 +225,31 @@ def main():
         qml_font_context[CONTEXT_KEY_BASE_UI_FONT],
         qml_font_context[CONTEXT_KEY_UI_FALLBACK_FONT],
     )
+    # After the font registration above (same mutex): populates every family off the GIL while
+    # the handlers are built, instead of inside engine.load at the first fallback glyph.
+    perf_trace.mark("fonts_registered")
+    font_prewarm.start_qt_font_population()
+
+    # The app modules are imported here, not at module level, so they load while the font
+    # database populates in the background (the population does not need the GIL).
+    from utils.app_language import AppLanguage, default_i18n_dir
+    from utils.configuration import config
+    from handlers.startup_handler import StartupHandler
+    from handlers.analysis_handler import AnalysisHandler
+    from handlers.stats_handler import StatsHandler
+    from handlers.statistics_handler import StatisticsHandler
+    from handlers.profile_handler import ProfileHandler
+    from handlers.settings_handler import SettingsHandler
+    from handlers.theme_handler import ThemeHandler
+    from handlers.update_handler import UpdateHandler
+    from services.about_service import build_about_context
+    from utils.native_frame_windows import NativeTitleBarController
+    from utils.native_frame_mac import MacWindowController
+    perf_trace.mark("app_modules_imported")
+
     app_icon, app_logo_source = _resolve_icons()
     about_context = build_about_context(get_app_root())
+    perf_trace.mark("fonts_ready")
 
     # On macOS the Dock/app icon comes from the app bundle (Assets.car / .icns).
     # Calling setWindowIcon here would override that bundle icon at runtime with the
@@ -201,6 +272,9 @@ def main():
     engine.rootContext().setContextProperty("bridgeManager", bridge_manager)
     engine.rootContext().setContextProperty("usesAppWindowTitleBar", uses_app_window_title_bar)
     engine.rootContext().setContextProperty("usesMacCocoaWindow", uses_mac_cocoa_window)
+    # QT_SCALE_FACTOR as Qt parsed it (1 when unset/invalid). Snapshots on macOS need it to split the
+    # window dpr into Qt's factor and the Cocoa backing scale (ui/pixelGridAlign.js nativeBackingScale).
+    engine.rootContext().setContextProperty("qtScaleFactor", _qt_scale_factor())
 
     # Pre-create bridges for known windows so they are properly introspected by QML
     main_bridge = NativeTitleBarController() if uses_app_window_title_bar else MacWindowController()
@@ -233,21 +307,26 @@ def main():
     for key, value in about_context.items():
         engine.rootContext().setContextProperty(key, value)
 
+    perf_trace.mark("context_base_ready")
     analysis_handler = AnalysisHandler(theme_handler)
     engine.rootContext().setContextProperty("analysisHandler", analysis_handler)
+    perf_trace.mark("h_analysis")
 
     startup_handler = StartupHandler()
     engine.rootContext().setContextProperty("startupHandler", startup_handler)
 
     stats_handler = StatsHandler()
     engine.rootContext().setContextProperty("statsHandler", stats_handler)
+    perf_trace.mark("h_stats")
 
     statistics_handler = StatisticsHandler()
     engine.rootContext().setContextProperty("statisticsHandler", statistics_handler)
+    perf_trace.mark("h_statistics")
 
     profile_handler = ProfileHandler()
     engine.rootContext().setContextProperty("profileHandler", profile_handler)
 
+    perf_trace.mark("h_profile")
     settings_handler = SettingsHandler()
     settings_handler.set_theme_handler(theme_handler)
     settings_handler.set_analyzer(analysis_handler.analyzer)
@@ -256,6 +335,7 @@ def main():
     settings_handler.set_app_language(app_language)
     engine.rootContext().setContextProperty("settingsHandler", settings_handler)
     app_language.apply(config['general']['ui_language'])
+    perf_trace.mark("h_settings")
 
     update_handler = UpdateHandler()
     engine.rootContext().setContextProperty("updateHandler", update_handler)
@@ -269,12 +349,27 @@ def main():
     else:
         qml_filepath = os.path.join(get_app_root(), "ui", qml_filename)
 
+    # QML call sites read `if (perfTrace) perfTrace.mark(...)`; null unless ARCAEANAP_PERF=1.
+    engine.rootContext().setContextProperty("perfTrace", perf_trace.qml_bridge())
+    perf_trace.mark("handlers_ready")
+
     engine.load(QUrl.fromLocalFile(qml_filepath))
 
     if not engine.rootObjects():
         sys.exit(-1)
 
     root_window = engine.rootObjects()[0]
+    perf_trace.mark("engine_loaded")
+    gpu_prewarm.release_after_first_frame(root_window)
+    if perf_trace.ENABLED:
+        from utils import perf_scenarios
+
+        perf_scenarios.install(
+            app,
+            engine,
+            root_window,
+            {"startup": startup_handler, "statistics": statistics_handler, "stats": stats_handler, "theme": theme_handler},
+        )
 
     # We don't attach the bridge here manually anymore.
     # QML will call BridgeManager.attachToWindow() in Component.onCompleted.

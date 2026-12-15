@@ -7,9 +7,6 @@ import sys
 import tempfile
 import threading
 
-import keyring
-from keyring.errors import KeyringError, KeyringLocked
-
 from services.client_identity import get_client_key
 from utils.user_paths import get_app_root, get_user_data_dir
 
@@ -18,6 +15,10 @@ _MAX_GEN_RETRIES = 100
 _OWNER_EDIT_ERROR_CODES = ("-25244", "-25299")  # errSecInvalidOwnerEdit / errSecDuplicateItem
 
 _backend_cache = None
+
+# keyring is imported on first secret access, not at module import: `import keyring` discovers its
+# backends (~0.23 s) and this module is imported on every app start (web_arcaeaonline, settings_handler)
+# while no secret is read before the first sign-in or sheet action.
 
 # ---------------------------------------------------------------------------
 # macOS bundle cache — collapses all secrets into a single Keychain item to
@@ -42,6 +43,8 @@ def _get_backend():
         return _backend_cache
 
     import platform
+
+    import keyring
 
     # cx_Freeze 빌드된 환경에서는 keyring의 자동 백엔드 검색(importlib.metadata 사용)이
     # 오동작하여 TypeError를 유발하므로 직접 백엔드를 생성하여 사용한다.
@@ -155,6 +158,8 @@ def _load_bundle(resolved_key: str) -> dict:
 
     MUST be called with _bundle_lock held.
     """
+    from keyring.errors import KeyringError
+
     global _bundle_cache, _bundle_cache_key
     if _bundle_cache is None or _bundle_cache_key != resolved_key:
         base_account = _macos_bundle_account(resolved_key)
@@ -189,6 +194,8 @@ def _save_bundle(resolved_key: str) -> None:
 
     MUST be called with _bundle_lock held.
     """
+    from keyring.errors import KeyringError, KeyringLocked
+
     base_account = _macos_bundle_account(resolved_key)
     current_gen = _read_generation(base_account)
     payload = json.dumps(_bundle_cache, ensure_ascii=False)

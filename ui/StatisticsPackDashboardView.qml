@@ -73,41 +73,27 @@ ColumnLayout {
                                     anchors.fill: parent
                                     clip: true
 
-                                    Item {
-                                        id: packHeroMaskItem
-                                        objectName: "packHeroMaskItem"
-                                        width: parent.width
-                                        height: parent.height + (isNarrow ? 0 : 20)
-                                        visible: false
-                                        layer.enabled: Boolean(currentPack)
-                                        layer.smooth: true
-                                        layer.samples: 4
-
-                                        Rectangle {
-                                            id: packHeroMaskRect
-                                            objectName: "packHeroMaskRect"
-                                            anchors.fill: parent
-                                            radius: isNarrow ? 0 : 20
-                                            color: Theme.textTitle
-                                            antialiasing: true
-                                            smooth: true
-                                        }
-                                    }
-
-                                    Item {
+                                    // Mask + blur layers follow currentPack only (QML 원칙 8).
+                                    MaskedImageLayer {
                                         id: packHeroBgWrapper
                                         objectName: "packHeroBgWrapper"
+                                        maskObjectName: "packHeroMaskItem"
                                         width: parent.width
                                         height: parent.height + (isNarrow ? 0 : 20)
-                                        layer.enabled: Boolean(currentPack)
-                                        layer.smooth: true
-                                        layer.samples: 4
-                                        layer.effect: MultiEffect {
-                                            maskEnabled: true
-                                            maskSource: packHeroMaskItem
-                                            maskThresholdMin: 0.3
-                                            maskSpreadAtMin: 0.2
-                                        }
+                                        active: Boolean(currentPack)
+                                        maskThresholdMin: 0.3
+                                        maskSpreadAtMin: 0.2
+                                        maskData: [
+                                            Rectangle {
+                                                id: packHeroMaskRect
+                                                objectName: "packHeroMaskRect"
+                                                anchors.fill: parent
+                                                radius: isNarrow ? 0 : 20
+                                                color: Theme.textTitle
+                                                antialiasing: true
+                                                smooth: true
+                                            }
+                                        ]
 
                                         // 1. Fallback Background
                                         Rectangle {
@@ -116,33 +102,35 @@ ColumnLayout {
                                         }
 
                                         // 2. Blurred Background Image (Most Played Song Thumbnail)
-                                        Image {
-                                            id: packHeroBgImage
+                                        BlurredBackdrop {
                                             anchors.fill: parent
                                             anchors.margins: -20
-                                            asynchronous: true
-                                            cache: true
-                                            source: {
-                                                var _v = thumbnailVersion
-                                                if (!packDashboardScrollView.currentPack) return ""
-                                                var p = packDashboardScrollView.currentPack
-                                                if (p.most_played_jacket_path) {
-                                                    return "file:///" + p.most_played_jacket_path.replace(/\\/g, "/")
-                                                }
-                                                if (statsHandler && p.most_played_song_id) {
-                                                    return statsHandler.getThumbnailPathForDifficulty(p.most_played_song_id, p.most_played_thumb_diff !== undefined ? p.most_played_thumb_diff : 2)
-                                                }
-                                                return ""
-                                            }
-                                            fillMode: Image.PreserveAspectCrop
-                                            antialiasing: true
-                                            visible: status === Image.Ready
+                                            active: Boolean(currentPack)
+                                            blur: 0.3
+                                            saturation: 0.8
 
-                                            layer.enabled: visible
-                                            layer.effect: MultiEffect {
-                                                blurEnabled: true
-                                                blur: 0.3
-                                                saturation: 0.8
+                                            Image {
+                                                id: packHeroBgImage
+                                                anchors.fill: parent
+                                                asynchronous: true
+                                                cache: true
+                                                retainWhileLoading: true
+                                                source: {
+                                                    var _v = thumbnailVersion
+                                                    if (!packDashboardScrollView.currentPack) return ""
+                                                    var p = packDashboardScrollView.currentPack
+                                                    if (p.most_played_jacket_path) {
+                                                        return "file:///" + p.most_played_jacket_path.replace(/\\/g, "/")
+                                                    }
+                                                    if (statsHandler && p.most_played_song_id) {
+                                                        return statsHandler.getThumbnailPathForDifficulty(p.most_played_song_id, p.most_played_thumb_diff !== undefined ? p.most_played_thumb_diff : 2)
+                                                    }
+                                                    return ""
+                                                }
+                                                fillMode: Image.PreserveAspectCrop
+                                                antialiasing: true
+                                                // Hidden while loading by opacity, never by tearing the blur layer down.
+                                                opacity: status === Image.Ready ? 1 : 0
                                             }
                                         }
 
@@ -605,7 +593,8 @@ ColumnLayout {
                                     property var lamps: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.lamp_counts) ? packDashboardScrollView.currentPack.lamp_counts : ({})
                                     property int totalCount: (packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.all_count > 0) ? packDashboardScrollView.currentPack.all_count : 0
 
-                                    property var clearSegments: {
+                                    // 폭과 무관한 단계 목록. 창 크기 조절 중에 폭이 바뀌어도 다시 만들지 않는다.
+                                    property var clearStages: {
                                         var stages = [
                                             { fullName: qsTr("Pure Memory", "clearFull"), shortName: qsTr("PM", "clearShort"), count: lamps.pm || 0, col: Theme.clearPureMemory },
                                             { fullName: qsTr("Full Recall", "clearFull"), shortName: qsTr("FR", "clearShort"), count: lamps.fr || 0, col: Theme.clearFullRecall },
@@ -615,23 +604,38 @@ ColumnLayout {
                                             { fullName: qsTr("Track Lost", "clearFull"), shortName: qsTr("Lost", "clearShort"), count: lamps.lost || 0, col: Theme.clearLost },
                                             { fullName: "-", shortName: "-", count: lamps.unplayed || 0, col: Theme.scoreRankNone }
                                         ]
-                                        var active = stages.filter(function(s) { return s.count > 0 })
+                                        return stages.filter(function(s) { return s.count > 0 })
+                                    }
+                                    readonly property real clearFullLegendWidth: {
+                                        var active = clearStages
+                                        var w = 0
+                                        for (var k = 0; k < active.length; k++) {
+                                            w += 8 + dualGraphLayout.calcLegendTextWidth(active[k].fullName + " " + active[k].count)
+                                        }
+                                        if (active.length > 1) w += (active.length - 1) * 8
+                                        return w
+                                    }
+                                    // 폭에는 이 bool만 의존한다. 값이 실제로 바뀔 때만 clearSegments(와 Repeater delegate)가 다시 만들어진다.
+                                    readonly property bool clearUseFullNames: clearFullLegendWidth <= (clearLegendArea.width > 0 ? clearLegendArea.width : 320)
+
+                                    property var clearSegments: {
+                                        var active = clearStages
+                                        var useFull = clearUseFullNames
                                         var tot = 0
                                         for (var i = 0; i < active.length; i++) tot += active[i].count
                                         if (tot <= 0) tot = totalCount > 0 ? totalCount : 1
-                                        var availW = clearLegendArea.width > 0 ? clearLegendArea.width : 320
-                                        var fullTotalW = 0
-                                        for (var k = 0; k < active.length; k++) {
-                                            fullTotalW += 8 + dualGraphLayout.calcLegendTextWidth(active[k].fullName + " " + active[k].count)
-                                        }
-                                        if (active.length > 1) fullTotalW += (active.length - 1) * 8
-                                        var useFull = fullTotalW <= availW
+                                        var out = []
                                         for (var j = 0; j < active.length; j++) {
-                                            active[j].name = useFull ? active[j].fullName : active[j].shortName
-                                            active[j].widthFrac = active[j].count / tot
-                                            active[j].itemWidth = 8 + dualGraphLayout.calcLegendTextWidth(active[j].name + " " + active[j].count)
+                                            var s = active[j]
+                                            var name = useFull ? s.fullName : s.shortName
+                                            out.push({
+                                                fullName: s.fullName, shortName: s.shortName, count: s.count, col: s.col,
+                                                name: name,
+                                                widthFrac: s.count / tot,
+                                                itemWidth: 8 + dualGraphLayout.calcLegendTextWidth(name + " " + s.count)
+                                            })
                                         }
-                                        return active
+                                        return out
                                     }
 
                                     ColumnLayout {

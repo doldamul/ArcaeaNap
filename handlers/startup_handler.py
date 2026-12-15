@@ -9,6 +9,7 @@ from repositories.song_repository import (
     get_songs_db_schema_version,
 )
 from utils.song_db_builder import rebuild_songs_db
+from utils import perf_trace
 
 
 class StartupHandler(QObject):
@@ -58,6 +59,7 @@ class StartupHandler(QObject):
             self._settings_handler._browser_installed = self._browser_installed_result
 
     def _on_browser_check_completed(self):
+        perf_trace.mark("browser_check_done")
         self._apply_browser_check_result()
         self._try_emit_idle()
 
@@ -161,6 +163,7 @@ class StartupHandler(QObject):
                 pass
             self._dispatcher_connected = False
         self._event_loop_idle = True
+        perf_trace.mark("event_loop_idle")
         self._try_emit_idle()
 
     def _try_emit_idle(self):

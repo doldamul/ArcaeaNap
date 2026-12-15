@@ -4,13 +4,32 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Window
 import QtQuick.Effects
+import "diffLineMarkup.js" as DiffLineMarkup
 
 Item {
     id: statsRoot
+    objectName: "statisticsRoot"
     // Unshadowed handle to this root: inside StatisticsSongDetailView / StatisticsPackDashboardView instances,
     // the name `statsRoot` resolves to their own `statsRoot` property (null), not to this id.
     readonly property Item statisticsRootItem: statsRoot
+    // Fonts of the List song rows' difficulty line (separator / level, 11 or 13 px): the compact line
+    // places its flag badges from these widths (FontMetrics.advanceWidth equals Text.implicitWidth).
+    FontMetrics { id: diffLineSepFm11; font.pixelSize: 11 }
+    FontMetrics { id: diffLineSepFm13; font.pixelSize: 13 }
+    FontMetrics { id: diffLineLevelFm11; font.pixelSize: 11; font.bold: true }
+    FontMetrics { id: diffLineLevelFm13; font.pixelSize: 13; font.bold: true }
     anchors.fill: parent
+    // At DPR 1.25/1.75 an integer logical edge can land exactly on a half device pixel
+    // (766 * 1.25 = 957.5). The window and a crossfade snapshot round such a clip
+    // (scissor) edge from different matrices and may disagree by 1px, so clipped
+    // thumbnails jumped when the snapshot was removed. A 1/64 px bias keeps every
+    // edge off the .5 tie; snapshots map through this transform, so they follow it.
+    transform: Translate { x: 1 / 64; y: 1 / 64 }
+
+    // Perf timeline mark (tools/perf); perfTrace is null outside perf runs.
+    function _pm(name) {
+        if (typeof perfTrace !== "undefined" && perfTrace) perfTrace.mark(name)
+    }
 
     function parseValidSongDbId(v) {
         if (v === undefined || v === null || typeof v === "boolean") return -1
@@ -32,13 +51,235 @@ Item {
     readonly property bool isGridMode: Boolean(statisticsHandler && statisticsHandler.viewStyle === "grid")
     readonly property bool usesGridSortList: isGridMode && Boolean(statisticsHandler && statisticsHandler.displayMode !== "pack")
     property bool gridViewsLoaded: false
+    Item {
+        id: parkedViewsHost
+        objectName: "parkedViewsHost"
+        visible: false
+        width: 0
+        height: 0
+    }
+    readonly property Item parkedViewsHostRef: parkedViewsHost
+    property Item detailStackRef: null
+    property bool _suppressResizeHold: false
     property Item listWrapperRef: null
+    // Song/Chart list snapshot crossfade (ViewTransitionController inside listWrapper)
+    property Item listTransitionRef: null
+    // Display-mode switch snapshot crossfade over the whole content row (list pane + detail pane).
+    property Item pageTransitionRef: null
+    // Detail-pane snapshot crossfade (ViewTransitionController inside detailPageComponent).
+    property Item detailTransitionRef: null
+    // listScrollConnections (inside mainContentComponent): placement after a transition applied its actions.
+    property var listScrollRef: null
+    // The row holding both panes (mainContentComponent); set from its onCompleted.
+    property Item pageTransitionTarget: null
+    // True while any controller runs its actions (kept for tests / perf probes; UI code uses the
+    // per-pane flags below, which say which pane a snapshot actually covers).
+    readonly property bool transitionApplying: Boolean(
+        (listTransitionRef && listTransitionRef.applying) ||
+        (pageTransitionRef && pageTransitionRef.applying) ||
+        (detailTransitionRef && detailTransitionRef.applying))
+    // Only the page snapshot covers the detail pane externally (kept for tests; see detailPaneCovered).
+    readonly property bool pageTransitionApplying: Boolean(pageTransitionRef && pageTransitionRef.applying)
+    // Pane coverage while a controller runs its actions. Code that touches a pane asks that pane's flag,
+    // never a controller: under a covering snapshot the pane's own fades / deferred scrolls are skipped
+    // (the snapshot already hides the change); otherwise they run normally.
+    //   list pane   (left):  listTransition (list snapshot) and pageTransition (page snapshot) cover it
+    //   detail pane (right): pageTransition and detailTransition cover it; listTransition does not
+    //                        (pack open/close, sort, filter keep detail transitions running)
+    readonly property bool listPaneCovered: Boolean(
+        (listTransitionRef && listTransitionRef.applying) || (pageTransitionRef && pageTransitionRef.applying))
+    readonly property bool detailPaneCovered: Boolean(
+        (pageTransitionRef && pageTransitionRef.applying) || (detailTransitionRef && detailTransitionRef.applying))
+    // True from request to release of any controller (a snapshot may be on screen).
+    readonly property bool transitionActive: Boolean(
+        (listTransitionRef && listTransitionRef.phase !== "idle") ||
+        (pageTransitionRef && pageTransitionRef.phase !== "idle") ||
+        (detailTransitionRef && detailTransitionRef.phase !== "idle"))
+    // Pack list/detail items live inside mainContentComponent; set from listWrapper.onCompleted.
+    property Item packListViewRef: null
+    property Item packDetailStackRef: null
+    property Item packHeaderCardRef: null
+
+    // Page-level snapshot crossfade over the whole content row (list pane + detail pane).
+    function requestPageChange(action) {
+        if (!pageTransitionRef) {
+            action()
+            return
+        }
+        pageTransitionRef.request(function() {
+            // List and detail snapshots must not survive over the new page content.
+            if (listTransitionRef) listTransitionRef.flush()
+            if (detailTransitionRef) detailTransitionRef.flush()
+            action()
+        })
+    }
+
+    // Detail-pane snapshot crossfade (in-group sort, grid group return, etc.).
+    function requestDetailChange(action) {
+        if (detailTransitionRef) detailTransitionRef.request(action)
+        else action()
+    }
+
+    // Sort, filter and search changes go through here. In Grid mode (or when a filter/search may
+    // update an open Pack Dashboard on the right pane), both panes change together so pageTransition
+    // covers the whole row; otherwise listTransition covers only the left list pane.
+    function requestListChange(action, affectDetail) {
+        if (statsRoot.isGridMode || (affectDetail && statsRoot.isPackMode && statsRoot.isPackSelected)) {
+            requestPageChange(action)
+            return
+        }
+        if (listTransitionRef) listTransitionRef.request(action)
+        else action()
+    }
+
+    // UI/perf entry point for display-mode switches (pack/song/chart). A real switch runs under the
+    // page snapshot (left pane + detail pane keep their look until the new content is final).
+    function switchDisplayMode(mode) {
+        if (!statisticsHandler) return
+        if (!pageTransitionRef) {
+            statisticsHandler.setDisplayMode(mode)
+            return
+        }
+        // Same mode while idle: nothing to switch. While a transition is capturing/fading the current
+        // mode is about to change, so the click is queued (the last click wins).
+        if (pageTransitionRef.phase === "idle" && mode === statisticsHandler.displayMode) return
+        requestPageChange(function() {
+            statisticsHandler.setDisplayMode(mode)
+        })
+    }
+
+    // UI/perf entry point for List <-> Grid view-style switches. A real switch runs under the
+    // page snapshot (left pane + detail pane keep their look until the new content is final).
+    function switchViewStyle(style) {
+        if (!statisticsHandler) return
+        if (!pageTransitionRef) {
+            statisticsHandler.setViewStyle(style)
+            return
+        }
+        // Same style while idle: nothing to switch. While a transition is capturing/fading the current
+        // style is about to change, so the click is queued (the last click wins).
+        if (pageTransitionRef.phase === "idle" && style === statisticsHandler.viewStyle) return
+        requestPageChange(function() {
+            statisticsHandler.setViewStyle(style)
+        })
+    }
+
+    // UI entry point for the pack pill (song detail header, Grid card).
+    // - Pack Grid (GRID_VIEW): smooth-scroll to the target pack group.
+    // - List Pack (PACK_SUB_SONG of the already-open pack): return to its dashboard via detailTransition.
+    // - All other cases (mode switch, switching to a different pack, Pack Grid GRID_SUB_SONG): pageTransition.
+    function selectPackByName(packName) {
+        if (!statisticsHandler || !packName) return
+        var needleLower = String(packName).toLowerCase()
+        if (statisticsHandler.viewStyle === "grid" && statisticsHandler.displayMode === "pack" && statisticsHandler.isGridDetailView) {
+            var tierIdx = _findPackTierIndex(packName)
+            var glv = statsRoot.gridListViewItem
+            if (tierIdx >= 0 && glv && typeof glv.scrollToGroup === "function") {
+                var matchedPackName = _tierPackName(gridTiersData[tierIdx])
+                if (matchedPackName && typeof statisticsHandler.setActiveGridPackName === "function") {
+                    statisticsHandler.setActiveGridPackName(matchedPackName)
+                }
+                glv.scrollToGroup(tierIdx)
+                return
+            }
+        }
+        if (statisticsHandler.viewStyle !== "grid" && statisticsHandler.displayMode === "pack" && statsRoot.isPackSelected && !statisticsHandler.isPackDetailView) {
+            var curPack = statsRoot.currentPackValue()
+            if (curPack) {
+                var samePack =
+                    (curPack.name && String(curPack.name).toLowerCase() === needleLower) ||
+                    (curPack.abbr && String(curPack.abbr).toLowerCase() === needleLower) ||
+                    (curPack.id && String(curPack.id).toLowerCase() === needleLower)
+                if (samePack) {
+                    statisticsHandler.selectPackByName(packName)
+                    return
+                }
+            }
+        }
+        requestPageChange(function() {
+            statisticsHandler.selectPackByName(packName)
+        })
+    }
+
+    // Pack header click (open) / selected-pack header click (close). Both panes change together,
+    // so pageTransition (140ms OutQuad) keeps left list and right detail in sync.
+    function openPack(packId) {
+        statsRoot.savedPackContentY = packListViewRef.contentY
+        requestPageChange(function() {
+            if (statisticsHandler) {
+                statisticsHandler.togglePackExpansion(packId)
+            }
+            if (Boolean(statsRoot.isNarrow)) {
+                mobileStack.push(detailPageComponent)
+            }
+        })
+    }
+    function closePack() {
+        if (statisticsHandler) {
+            requestPageChange(function() {
+                // Read when the action runs: an openPack queued in the same capture may have changed it.
+                var currentPackId = packHeaderCardRef.pItem ? packHeaderCardRef.pItem.id : null
+                if (currentPackId) {
+                    packListViewRef.contentY = packHeaderCardRef.getAnchoredPackContentY(currentPackId)
+                }
+                statisticsHandler.clearPackSelection()
+            })
+        }
+    }
+
+    // External data refresh (score fetch, DB rebuild, language change): crossfade when Statistics
+    // is the active tab, apply immediately when hidden on another tab.
+    function refreshDataWithTransition() {
+        if (!statisticsHandler) return
+        var isActiveTab = (!appWindow || appWindow.currentTab === undefined || appWindow.currentTab === 2)
+        if (isActiveTab && pageTransitionRef) {
+            requestPageChange(function() {
+                statisticsHandler.refreshData()
+            })
+        } else {
+            statisticsHandler.refreshData()
+        }
+    }
+
+    // Perf scenarios drive the same path as the UI: calls = [[slotName, [args...]], ...]
+    function requestHandlerCalls(calls) {
+        var affectDetail = false
+        for (var j = 0; j < calls.length; j++) {
+            var fn = calls[j][0]
+            if (fn === "setSearchText" || fn === "toggleFavoriteFilter" || fn === "setFilter") {
+                affectDetail = true
+                break
+            }
+        }
+        requestListChange(function() {
+            for (var i = 0; i < calls.length; i++) {
+                statisticsHandler[calls[i][0]].apply(statisticsHandler, calls[i][1])
+            }
+        }, affectDetail)
+    }
+    // Idle background prewarm entry point (called by main.qml after 3rd-stage Analyze prewarm).
+    // Loaders use asynchronous: !isGridMode so background prewarm builds parked Grid views off the
+    // critical path while an immediate user click finishes synchronously.
+    function prewarmGridViews() {
+        if (!gridViewsLoaded) {
+            gridViewsLoaded = true
+        }
+    }
+
     readonly property var gridListViewItem: (typeof gridListViewLoader !== "undefined" && gridListViewLoader) ? gridListViewLoader.item : null
     onIsGridModeChanged: {
         if (isGridMode && !gridViewsLoaded) {
             gridViewsLoaded = true
         }
-        if (!isGridMode) {
+        if (isGridMode) {
+            if (detailStackRef && detailStackRef.width > 100 && Math.abs(detailPanelWidth - detailStackRef.width) > 0.5) {
+                _suppressResizeHold = true
+                detailPanelWidth = detailStackRef.width
+                _suppressResizeHold = false
+            }
+        } else {
+            gridResizeHold = false
+            gridResizeHoldTimer.stop()
             statsRoot._activeScrollTarget = null
             statsRoot.clearGridHighlight()
         }
@@ -61,6 +302,16 @@ Item {
     property var gridTiersData: []
     property int _lastGridTiersRevision: -1
     property int _lastGridColumns: -1
+    // A resize that changes the Grid column count re-partitions every card row. While the panel keeps
+    // resizing, the card pool rebinds (and grows) only the rows in view; the off-screen buffer rows follow
+    // once the width has been still for a moment. Raised before gridLayoutMetrics changes, so the pool
+    // sees the hold before it sees the new table.
+    property bool gridResizeHold: false
+    Timer {
+        id: gridResizeHoldTimer
+        interval: 250
+        onTriggered: statsRoot.gridResizeHold = false
+    }
     property int _appliedGridScrollReqId: 0
     property var _activeScrollTarget: null
     property bool _applyingGridScrollTarget: false
@@ -92,11 +343,18 @@ Item {
     function _setGridZoomStep(step) {
         var v = Math.max(0, Math.min(gridCardWidthSteps.length - 1, step))
         if (v === gridZoomStep) return
-        gridZoomStep = v
-        if (settingsHandler && typeof settingsHandler.setGridCardWidth === "function") {
-            settingsHandler.setGridCardWidth(gridCardWidthSteps[v])
+        var applyZoom = function() {
+            gridZoomStep = v
+            if (settingsHandler && typeof settingsHandler.setGridCardWidth === "function") {
+                settingsHandler.setGridCardWidth(gridCardWidthSteps[v])
+            }
+            refreshGridData()
         }
-        refreshGridData()
+        if (statsRoot.isGridMode && pageTransitionRef) {
+            requestPageChange(applyZoom)
+        } else {
+            applyZoom()
+        }
     }
     function gridZoomIn() { _setGridZoomStep(gridZoomStep + 1) }
     function gridZoomOut() { _setGridZoomStep(gridZoomStep - 1) }
@@ -293,9 +551,13 @@ Item {
         var loc = locateGridCard(Number(t.songDbId), Number(t.difficulty), "", true)
         if (!loc) {
             gridTrackedCard = null
-            Qt.callLater(function() {
-                if (statsRoot._isGridSongDetailNow()) statisticsHandler.returnToGridView()
-            })
+            if (statsRoot.detailPaneCovered) {
+                statisticsHandler.returnToGridView()
+            } else {
+                Qt.callLater(function() {
+                    if (statsRoot._isGridSongDetailNow()) statisticsHandler.returnToGridView()
+                })
+            }
             return
         }
         var viewH = gridViewportHeight > 0 ? gridViewportHeight : Math.max(0, statsRoot.height - 150)
@@ -322,11 +584,28 @@ Item {
         gridTrackedCard = null
     }
 
-    // A list-view group click is a deliberate move elsewhere: leave the detail page without a highlight.
+    // A list-view group click is a deliberate move elsewhere: leave the detail page without a highlight,
+    // and jump the Grid scroll position under the detail snapshot so nothing moves while fading.
     function onGridGroupActivated(index) {
         if (!_isGridSongDetailNow()) return
         gridTrackedCard = null
-        statisticsHandler.returnToGridView()
+        var dArr = (gridLayoutMetrics && gridLayoutMetrics.dPositions) ? gridLayoutMetrics.dPositions : []
+        var targetY = (index >= 0 && index < dArr.length) ? Number(dArr[index]) : -1
+        requestDetailChange(function() {
+            if (!statisticsHandler) return
+            statisticsHandler.returnToGridView()
+            if (targetY >= 0) {
+                var tiers = gridTiersData || []
+                var lastD = (tiers.length > 0 && dArr.length >= tiers.length) ? Number(dArr[tiers.length - 1]) : 0
+                var totalH = (gridLayoutMetrics && gridLayoutMetrics.totalContentHeight !== undefined) ? Number(gridLayoutMetrics.totalContentHeight) : 0
+                var viewH = Math.max(0, statsRoot.height - 150)
+                var maxScrollY = (tiers.length > 0 && viewH > 0) ? Math.max(0, totalH - viewH, lastD) : Math.max(0, lastD)
+                _activeScrollTarget = null
+                _applyingGridScrollTarget = true
+                statsRoot.syncGridScrollY = Math.max(0, Math.min(maxScrollY, targetY))
+                _applyingGridScrollTarget = false
+            }
+        })
     }
 
     function computeGridScrollYForTarget(target) {
@@ -422,7 +701,7 @@ Item {
 
     function _refreshGridDataImpl() {
         if (!statisticsHandler || statisticsHandler.viewStyle !== "grid") {
-            return
+            return false
         }
         var topPad = 14
         var leftPad = 16
@@ -440,7 +719,7 @@ Item {
         var rev = hasRev ? Number(statisticsHandler.gridTiersRevision) : -1
         if (hasRev && rev >= 0 && rev === _lastGridTiersRevision && cols === _lastGridColumns && Math.abs(scale - _lastGridScale) < 1e-4) {
             statsRoot.applyPendingGridScrollTarget(false)
-            return
+            return false
         }
         var needFetchTiers = (!hasRev || rev !== _lastGridTiersRevision || _lastGridTiersRevision < 0)
         // Geometry-only change (zoom / resize): keep the viewport on the same group at the same relative offset.
@@ -459,7 +738,7 @@ Item {
             }
         }
         var tiers = needFetchTiers
-            ? (statisticsHandler.gridTiers || [])
+            ? statsRoot.fetchGridTiers()
             : (gridTiersData || [])
         if (needFetchTiers && hasRev) {
             rev = Number(statisticsHandler.gridTiersRevision)
@@ -476,6 +755,10 @@ Item {
             curY += sectionH
         }
         dPos.push(curY)
+        if (!statsRoot._suppressResizeHold && !statsRoot.detailPaneCovered && !needFetchTiers && _lastGridColumns > 0 && cols !== _lastGridColumns && Math.abs(scale - _lastGridScale) < 1e-4) {
+            gridResizeHold = true
+            gridResizeHoldTimer.restart()
+        }
         _lastGridTiersRevision = rev
         _lastGridColumns = cols
         _lastGridScale = scale
@@ -496,6 +779,7 @@ Item {
         }
         if (needFetchTiers) {
             gridTiersData = tiers
+            statsRoot._pm("list_content")
         }
         var lastD = (tiers.length > 0 && dPos.length >= tiers.length) ? Number(dPos[tiers.length - 1]) : 0
         var totalH = Math.max(minSection, curY)
@@ -509,20 +793,60 @@ Item {
             statsRoot.syncGridScrollY = maxScrollY
         }
         statsRoot.applyPendingGridScrollTarget(Boolean(statsRoot._activeScrollTarget))
+        return true
     }
 
-    // Coalesce live-resize bursts into one layout pass per event-loop turn; the pass itself is a no-op
-    // unless the column count changes (the gap is resolved locally by the detail view).
+    // Large nested handler data (grid tiers, pack list, current pack) arrives as JSON so QML reads plain
+    // JS objects: a QVariantList/Map stays a lazy wrapper that reconverts the nested maps on every read,
+    // and these are read from many bindings per change. null -> undefined keeps what QML saw for Python
+    // None before. "" (not JSON-safe) falls back to the QVariant property.
+    function parseHandlerJson(s, fallbackFn) {
+        if (s) {
+            try {
+                return JSON.parse(s, function(k, v) { return v === null ? undefined : v })
+            } catch (e) {
+                console.warn("[Stats] handler JSON parse failed: " + e)
+            }
+        }
+        return fallbackFn()
+    }
+    function fetchGridTiers() {
+        return parseHandlerJson(statisticsHandler.gridTiersJson, function() { return statisticsHandler.gridTiers || [] })
+    }
+    // Parsed once per JSON change and shared, so bindings and handlers that read the same data within
+    // one change get the same object. Reading the JSON property keeps the binding dependency; the cache
+    // object itself never notifies.
+    property var _handlerJsonCache: ({})
+    function _cachedHandlerJson(key, s, fallbackFn) {
+        var c = _handlerJsonCache[key]
+        if (c && c.s === s) return c.v
+        var v = parseHandlerJson(s, fallbackFn)
+        _handlerJsonCache[key] = { s: s, v: v }
+        return v
+    }
+    function currentPackValue() {
+        if (!statisticsHandler) return null
+        return _cachedHandlerJson("currentPack", statisticsHandler.currentPackJson, function() { return statisticsHandler.currentPack })
+    }
+    function packItemsValue() {
+        if (!statisticsHandler) return null
+        return _cachedHandlerJson("packItems", statisticsHandler.packItemsJson, function() { return statisticsHandler.packItems })
+    }
+
+    // Run synchronously on width changes: during Windows' modal resize loop (WM_ENTERSIZEMOVE),
+    // Qt.callLater is deferred to a low-priority WM_TIMER that starves until the pointer stops,
+    // leaving the Grid column count frozen mid-drag. _refreshGridDataImpl returns in O(1) unless
+    // the column count crosses a threshold, and raises gridResizeHold before updating metrics.
     onDetailPanelWidthChanged: {
+        if (gridResizeHold) gridResizeHoldTimer.restart()
         if (statisticsHandler && statisticsHandler.viewStyle === "grid") {
-            Qt.callLater(statsRoot.refreshGridData)
+            if (statsRoot._refreshGridDataImpl()) {
+                statsRoot.reconcileGridTrackedCard()
+            }
         }
     }
-    property bool isDetailedViewCrossfading: false
-    property bool isDeselectingPack: false
-    property bool wasPackSelectedBeforeTransition: false
-    property var cachedLastPack: null
-    readonly property bool isPackSelected: Boolean((isPackMode && statisticsHandler && statisticsHandler.expandedPackIds && statisticsHandler.expandedPackIds.length > 0) || (statsRoot.isDetailedViewCrossfading && !statsRoot.isPackDashboardTarget && statsRoot.wasPackSelectedBeforeTransition && statsRoot.cachedLastPack))
+    readonly property bool isDetailedViewCrossfading: Boolean(detailTransitionRef && detailTransitionRef.phase !== "idle")
+    readonly property bool isPackSelected: Boolean(isPackMode && statisticsHandler && statisticsHandler.expandedPackIds && statisticsHandler.expandedPackIds.length > 0)
     property var currentSong: statisticsHandler ? statisticsHandler.getSelectedItem() : null
     property int currentSongIndex: statisticsHandler ? statisticsHandler.selectedIndex : -1
     property string searchText: ""  // Search text managed at root level
@@ -537,23 +861,22 @@ Item {
     }
     readonly property var appWindow: ApplicationWindow.window
     property bool _isBackgroundPrewarm: Boolean(appWindow && appWindow.currentTab !== 2)
-    property int _prewarmStep: _isBackgroundPrewarm ? 0 : 7
+    property int _prewarmStep: _isBackgroundPrewarm ? 0 : 6
     property bool songListModelReady: !_isBackgroundPrewarm || _prewarmStep >= 1
     property int songListPrewarmStage: !_isBackgroundPrewarm ? 3 : Math.min(3, Math.max(0, _prewarmStep))
     property bool slotAPrewarmed: !_isBackgroundPrewarm || _prewarmStep >= 4
     property bool slotAPayloadReady: !_isBackgroundPrewarm || _prewarmStep >= 5
-    property bool slotBPrewarmed: !_isBackgroundPrewarm || _prewarmStep >= 6
-    property bool packDashboardPrewarmed: !_isBackgroundPrewarm || _prewarmStep >= 7 || isPackMode
+    property bool packDashboardPrewarmed: !_isBackgroundPrewarm || _prewarmStep >= 6 || isPackMode
 
     Timer {
         id: statsPrewarmStepTimer
         interval: 35
         repeat: true
         onTriggered: {
-            if (statsRoot._prewarmStep < 7) {
+            if (statsRoot._prewarmStep < 6) {
                 statsRoot._prewarmStep += 1
             }
-            if (statsRoot._prewarmStep >= 7) {
+            if (statsRoot._prewarmStep >= 6) {
                 statsPrewarmStepTimer.stop()
             }
         }
@@ -562,9 +885,9 @@ Item {
     Connections {
         target: statsRoot.appWindow
         function onCurrentTabChanged() {
-            if (statsRoot.appWindow && statsRoot.appWindow.currentTab === 2 && statsRoot._prewarmStep < 7) {
+            if (statsRoot.appWindow && statsRoot.appWindow.currentTab === 2 && statsRoot._prewarmStep < 6) {
                 statsPrewarmStepTimer.stop()
-                statsRoot._prewarmStep = 7
+                statsRoot._prewarmStep = 6
             }
         }
     }
@@ -687,16 +1010,6 @@ Item {
         }
     }
 
-    Connections {
-        target: statisticsHandler
-        function onCurrentPackChanged() {
-            if (statsRoot.isDetailedViewCrossfading) return
-            if (statisticsHandler && statisticsHandler.currentPack && statisticsHandler.currentPack.id) {
-                statsRoot.cachedLastPack = statisticsHandler.currentPack
-            }
-        }
-    }
-
     onIsNarrowChanged: {
         if (!isNarrow) {
             // 모바일 -> 데스크탑 반응형 전환 시에는 스택 정리를 즉시 수행해 pop 애니메이션 노출을 막습니다.
@@ -714,7 +1027,11 @@ Item {
     Timer {
         id: searchDebounce
         interval: 300
-        onTriggered: if (statisticsHandler) statisticsHandler.setSearchText(statsRoot.searchText)
+        onTriggered: {
+            if (!statisticsHandler) return
+            var text = statsRoot.searchText
+            statsRoot.requestListChange(function() { statisticsHandler.setSearchText(text) }, true)
+        }
     }
     
     // Update list when handler data changes
@@ -805,6 +1122,32 @@ Item {
         popExit: Transition { PropertyAnimation { property: "x"; from: 0; to: mobileStack.width; duration: statsRoot.suppressResponsivePopAnimation ? 0 : 250; easing.type: Easing.InQuad } }
     }
 
+    // Display-mode switch: snapshot of the whole content row (list pane + detail pane). The row's
+    // parent is a Layout, so this controller is a child of statsRoot and maps the row's position
+    // at capture time. Not capturable (hidden row, e.g. detail page pushed on narrow): runs at once.
+    ViewTransitionController {
+        id: pageTransition
+        objectName: "pageTransition"
+        target: statsRoot.pageTransitionTarget
+        z: 20  // above mobileStack
+        duration: 140
+        easingType: Easing.OutQuad
+        Component.onCompleted: statsRoot.pageTransitionRef = pageTransition
+        onApplied: {
+            statsRoot._pm("vt_applied")
+            if (statsRoot.isGridMode) {
+                // refreshGridData already ran synchronously inside the action (its list_content mark precedes
+                // vt_applied); mark again so the perf scenario finds a list_content after vt_applied.
+                if (statsRoot.listScrollRef) statsRoot.listScrollRef.placePending = false
+                statsRoot._pm("list_content")
+            } else if (statsRoot.listScrollRef) {
+                // Place whichever list-area view is visible, once, under the snapshot.
+                statsRoot.listScrollRef.placePending = true
+                statsRoot.listScrollRef.placeAfterTransition()
+            }
+        }
+    }
+
     // =========================================================================
     // [3] 메인 컨텐츠 컴포넌트
     // =========================================================================
@@ -843,6 +1186,9 @@ Item {
 
                 // (B) 하단 컨텐츠 섹션
                 RowLayout {
+                    id: mainSplitRow
+                    // Snapshot target of pageTransition (a Layout child: the controller lives in statsRoot).
+                    Component.onCompleted: statsRoot.pageTransitionTarget = mainSplitRow
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumHeight: 600
@@ -871,7 +1217,7 @@ Item {
                             enabled: !(isGridTarget && statsRoot.gridSongDetailOpen)
                             readonly property var activeListView: {
                                 if (statsRoot.isPackMode) {
-                                    if (statisticsHandler.currentPack && typeof packSongListView !== "undefined" && packSongListView.visible) {
+                                    if (statsRoot.currentPackValue() && typeof packSongListView !== "undefined" && packSongListView.visible) {
                                         return packSongListView
                                     }
                                     return (typeof packListView !== "undefined") ? packListView : songListView
@@ -1028,7 +1374,7 @@ Item {
                                                 searchInput.text = ""
                                                 // Intentional clear: apply immediately instead of waiting for the debounce
                                                 searchDebounce.stop()
-                                                if (statisticsHandler) statisticsHandler.setSearchText("")
+                                                if (statisticsHandler) statsRoot.requestListChange(function() { statisticsHandler.setSearchText("") }, true)
                                                 searchInput.forceActiveFocus()
                                             }
                                         }
@@ -1071,9 +1417,9 @@ Item {
                                         onClicked: {
                                             if (!statisticsHandler) return
                                             if (statsRoot.isGridMode) {
-                                                statisticsHandler.setViewStyle("list")
+                                                statsRoot.switchViewStyle("list")
                                             } else {
-                                                statisticsHandler.setViewStyle("grid")
+                                                statsRoot.switchViewStyle("grid")
                                             }
                                         }
                                     }
@@ -1112,7 +1458,7 @@ Item {
                                                 anchors.fill: parent
                                                 hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: if (statisticsHandler) statisticsHandler.setDisplayMode("pack")
+                                                onClicked: statsRoot.switchDisplayMode("pack")
                                             }
                                         }
 
@@ -1135,7 +1481,7 @@ Item {
                                                 anchors.fill: parent
                                                 hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: if (statisticsHandler) statisticsHandler.setDisplayMode("song")
+                                                onClicked: statsRoot.switchDisplayMode("song")
                                             }
                                         }
                                         
@@ -1158,7 +1504,7 @@ Item {
                                                 anchors.fill: parent
                                                 hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: if (statisticsHandler) statisticsHandler.setDisplayMode("chart")
+                                                onClicked: statsRoot.switchDisplayMode("chart")
                                             }
                                         }
                                     }
@@ -1193,7 +1539,7 @@ Item {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (statisticsHandler) statisticsHandler.toggleFavoriteFilter()
+                                        onClicked: if (statisticsHandler) statsRoot.requestListChange(function() { statisticsHandler.toggleFavoriteFilter() }, true)
                                     }
                                 }
                                 
@@ -1244,7 +1590,8 @@ Item {
                                         if (!statisticsHandler) return
                                         var activeSortModes = statsRoot.usesGridSortList ? gridSortModes : standardSortModes
                                         if (index >= 0 && index < activeSortModes.length) {
-                                            statisticsHandler.setSortMode(activeSortModes[index])
+                                            var sortMode = activeSortModes[index]
+                                            statsRoot.requestListChange(function() { statisticsHandler.setSortMode(sortMode) })
                                         }
                                     }
 
@@ -1317,7 +1664,7 @@ Item {
                                                     sortCombo.popup.close()
                                                 }
                                                 if (statisticsHandler) {
-                                                    statisticsHandler.toggleSortOrder()
+                                                    statsRoot.requestListChange(function() { statisticsHandler.toggleSortOrder() })
                                                 }
                                             }
                                         }
@@ -1680,18 +2027,41 @@ Item {
                                 onYChanged: statsRoot.gridTopCoverHeight = songListContentLayout.y + listWrapper.y
                                 Component.onCompleted: {
                                     statsRoot.listWrapperRef = listWrapper
+                                    statsRoot.listTransitionRef = listTransition
+                                    statsRoot.listScrollRef = listScrollConnections
+                                    statsRoot.packListViewRef = packListView
+                                    statsRoot.packDetailStackRef = packDetailStackContainer
+                                    statsRoot.packHeaderCardRef = selectedPackHeaderCard
                                     statsRoot.gridTopCoverHeight = songListContentLayout.y + listWrapper.y
                                 }
 
                                 ListView {
                                     id: songListView
                                     objectName: "songListView"
-                                    anchors.top: parent.top
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: statsRoot.songListPrewarmStage >= 3
-                                        ? parent.height
-                                        : (statsRoot.songListPrewarmStage === 2 ? Math.min(parent.height, 440) : Math.min(parent.height, 180))
+                                    // Rows are rebound instead of rebuilt: a scroll-bar drag replaces the whole
+                                    // screen of rows every frame (listDelegate resets its hover state on reuse).
+                                    reuseItems: true
+                                    readonly property bool isActiveList: !(statisticsHandler && (statisticsHandler.displayMode === "pack" || statisticsHandler.viewStyle === "grid"))
+                                    x: 0
+                                    y: 0
+                                    Binding on width {
+                                        when: songListView.isActiveList
+                                        value: listWrapper.width
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                    Binding on height {
+                                        when: songListView.isActiveList
+                                        value: statsRoot.songListPrewarmStage >= 3
+                                            ? listWrapper.height
+                                            : (statsRoot.songListPrewarmStage === 2 ? Math.min(listWrapper.height, 440) : Math.min(listWrapper.height, 180))
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                    Component.onCompleted: {
+                                        width = listWrapper.width
+                                        height = statsRoot.songListPrewarmStage >= 3
+                                            ? listWrapper.height
+                                            : (statsRoot.songListPrewarmStage === 2 ? Math.min(listWrapper.height, 440) : Math.min(listWrapper.height, 180))
+                                    }
                                     // lists items expanded to full width (no margin)
                                     clip: true
                                     visible: !(statisticsHandler && (statisticsHandler.displayMode === "pack" || statisticsHandler.viewStyle === "grid"))
@@ -1699,30 +2069,74 @@ Item {
                                     spacing: 8
                                     
                                     delegate: listDelegate
-                                    
-                                    opacity: 1.0
-                                    NumberAnimation on opacity {
-                                        id: songListFadeIn
-                                        running: false
-                                        from: 0.0
-                                        to: 1.0
-                                        duration: 60
+
+                                    // Opaque backdrop inside the view (not scrolled): the crossfade snapshot
+                                    // must not be transparent, or glyph edges are blended twice (bolder text),
+                                    // subpixel AA is distorted and the new list shows through (7.11).
+                                    Rectangle {
+                                        z: -1
+                                        anchors.fill: parent
+                                        color: Theme.bgCard
+                                        Component.onCompleted: parent = songListView
                                     }
+
+                                    opacity: 1.0
                                     // No attached ScrollBar to avoid layout conflicts
+                                }
+
+                                ViewTransitionController {
+                                    id: listTransition
+                                    objectName: "listTransition"
+                                    // The visible list-area view (grid style routes through pageTransition).
+                                    target: songListView.visible ? songListView
+                                        : (packDetailStackContainer.visible ? packDetailStackContainer
+                                        : (packListView.visible ? packListView : null))
+                                    active: songListView.visible || packDetailStackContainer.visible || packListView.visible
+                                    z: 10  // above packDetailStackContainer (z: 2)
+                                    duration: 100
+                                    easingType: Easing.OutQuad
+                                    onApplied: {
+                                        statsRoot._pm("vt_applied")
+                                        listScrollConnections.placeAfterTransition()
+                                    }
                                 }
 
                                 // 1. Pack Mode: Pack List View (hidden & non-interactive when pack is selected to prevent gap bleed-through and scroll jitter)
                                 ListView {
                                     id: packListView
                                     objectName: "packListView"
-                                    anchors.fill: parent
+                                    x: 0
+                                    y: 0
+                                    Binding on width {
+                                        when: statsRoot.isPackMode
+                                        value: listWrapper.width
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                    Binding on height {
+                                        when: statsRoot.isPackMode
+                                        value: listWrapper.height
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                    Component.onCompleted: {
+                                        width = listWrapper.width
+                                        height = listWrapper.height
+                                    }
                                     clip: true
                                     visible: statsRoot.isPackMode && !statsRoot.isPackSelected
                                     interactive: !statsRoot.isPackSelected
-                                    model: statisticsHandler ? statisticsHandler.packItems : null
+                                    model: statisticsHandler ? statsRoot.packItemsValue() : null
                                     spacing: 8
 
                                     delegate: packDelegate
+
+                                    // Opaque backdrop for the crossfade snapshot (see songListView).
+                                    Rectangle {
+                                        z: -1
+                                        anchors.fill: parent
+                                        color: Theme.bgCard
+                                        Component.onCompleted: parent = packListView
+                                    }
+
                                     property real lastSavedContentY: 0
                                         onContentYChanged: {
                                             if (!statisticsHandler || !statisticsHandler.isFavoriteToggling) {
@@ -1736,13 +2150,6 @@ Item {
                                         }
 
                                     opacity: 1.0
-                                    NumberAnimation on opacity {
-                                        id: packListFadeIn
-                                        running: false
-                                        from: 0.0
-                                        to: 1.0
-                                        duration: 60
-                                    }
                                 }
 
                                 // 1.1 Pack Mode: Informational notice when songs.db is missing or damaged
@@ -1769,19 +2176,28 @@ Item {
                                 // 2. Pack Mode: Selected Pack Drill-Down Stack View (Overlays pack list when selected)
                                 Item {
                                     id: packDetailStackContainer
-                                    anchors.fill: parent
+                                    objectName: "packDetailStackContainer"
+                                    x: 0
+                                    y: 0
+                                    Binding on width {
+                                        when: statsRoot.isPackMode && statsRoot.isPackSelected
+                                        value: listWrapper.width
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                    Binding on height {
+                                        when: statsRoot.isPackMode && statsRoot.isPackSelected
+                                        value: listWrapper.height
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                    Component.onCompleted: {
+                                        width = listWrapper.width
+                                        height = listWrapper.height
+                                    }
                                     z: 2
                                     clip: true
                                     visible: statsRoot.isPackMode && statsRoot.isPackSelected
 
                                     opacity: 1.0
-                                    NumberAnimation on opacity {
-                                        id: packStackFadeIn
-                                        running: false
-                                        from: 0.0
-                                        to: 1.0
-                                        duration: 60
-                                    }
 
                                     // Opaque background layer matching parent bounds
                                     Rectangle {
@@ -1810,14 +2226,14 @@ Item {
 
                                         property var pItem: {
                                             if (!statisticsHandler) return null
-                                            var cur = statisticsHandler.currentPack
+                                            var cur = statsRoot.currentPackValue()
                                             var expIds = statisticsHandler.expandedPackIds
                                             var targetId = (expIds && expIds.length > 0) ? expIds[0] : null
                                             if (cur && cur.id && (!targetId || cur.id === targetId)) {
                                                 return cur
                                             }
                                             if (targetId) {
-                                                var items = statisticsHandler.packItems
+                                                var items = statsRoot.packItemsValue()
                                                 if (items) {
                                                     for (var i = 0; i < items.length; i++) {
                                                         if (items[i] && items[i].id === targetId) return items[i]
@@ -2159,7 +2575,7 @@ Item {
                                         }
 
                                         function getAnchoredPackContentY(targetPackId) {
-                                            var items = (statisticsHandler ? statisticsHandler.packItems : null) || packListView.model || []
+                                            var items = (statisticsHandler ? statsRoot.packItemsValue() : null) || packListView.model || []
                                             var targetIndex = -1
                                             for (var i = 0; i < items.length; i++) {
                                                 if (items[i] && items[i].id === targetPackId) {
@@ -2181,17 +2597,7 @@ Item {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (statisticsHandler) {
-                                                    var currentPackId = selectedPackHeaderCard.pItem ? selectedPackHeaderCard.pItem.id : null
-                                                    if (currentPackId) {
-                                                        packListView.contentY = selectedPackHeaderCard.getAnchoredPackContentY(currentPackId)
-                                                    }
-                                                    packListFadeIn.stop()
-                                                    packListView.opacity = 0.0
-                                                    statisticsHandler.clearPackSelection()
-                                                }
-                                            }
+                                            onClicked: statsRoot.closePack()
                                         }
                                     }
 
@@ -2216,31 +2622,50 @@ Item {
                                             }
                                         }
 
-                                        function scrollToSelectedSong() {
-                                            if (statisticsHandler && statisticsHandler.isFavoriteToggling) {
-                                                contentY = lastSavedContentY
-                                                return
-                                            }
-                                            if (!statsRoot.currentSong || !model || model.length === 0) return
+                                        function selectedSongIndex() {
+                                            if (!statsRoot.currentSong || !model || model.length === 0) return -1
                                             var targetDbId = statsRoot.currentSong.songDbId
                                             var targetArcaeaId = statsRoot.currentSong.arcaeaId
                                             for (var i = 0; i < model.length; i++) {
                                                 var s = model[i]
                                                 if ((targetDbId !== undefined && s.songDbId === targetDbId) || (targetArcaeaId && (s.arcaeaId === targetArcaeaId || s.id === targetArcaeaId))) {
-                                                    var songIdx = i
+                                                    return i
+                                                }
+                                            }
+                                            return -1
+                                        }
+
+                                        // Synchronous placement (no callLater): used under the snapshot by placeAfterTransition.
+                                        function placeAtSelectedSong() {
+                                            if (statisticsHandler && statisticsHandler.isFavoriteToggling) {
+                                                contentY = lastSavedContentY
+                                                return
+                                            }
+                                            var idx = selectedSongIndex()
+                                            if (idx >= 0 && idx < count) positionViewAtIndex(idx, ListView.Contain)
+                                        }
+
+                                        function scrollToSelectedSong() {
+                                            if (statisticsHandler && statisticsHandler.isFavoriteToggling) {
+                                                contentY = lastSavedContentY
+                                                return
+                                            }
+                                            // Under the list/page snapshot placeAfterTransition places the list once; a
+                                            // deferred scroll here could jump to a stale index during the fade.
+                                            if ((statsRoot.listTransitionRef && statsRoot.listTransitionRef.phase !== "idle") ||
+                                                (statsRoot.pageTransitionRef && statsRoot.pageTransitionRef.phase !== "idle")) return
+                                            var songIdx = selectedSongIndex()
+                                            if (songIdx < 0) return
+                                            Qt.callLater(function() {
+                                                if (packSongListView.visible) {
+                                                    packSongListView.positionViewAtIndex(songIdx, ListView.Contain)
                                                     Qt.callLater(function() {
                                                         if (packSongListView.visible) {
                                                             packSongListView.positionViewAtIndex(songIdx, ListView.Contain)
-                                                            Qt.callLater(function() {
-                                                                if (packSongListView.visible) {
-                                                                    packSongListView.positionViewAtIndex(songIdx, ListView.Contain)
-                                                                }
-                                                            })
                                                         }
                                                     })
-                                                    break
                                                 }
-                                            }
+                                            })
                                         }
 
                                         onModelChanged: scrollToSelectedSong()
@@ -2251,66 +2676,45 @@ Item {
                                     target: statsRoot
 
                                     function onIsPackModeChanged() {
-                                        if (statsRoot.isPackMode) {
-                                            if (!statsRoot.isPackSelected) {
-                                                packListFadeIn.stop()
-                                                packListView.opacity = 0.0
-                                                Qt.callLater(function() {
-                                                    if (packListView.visible) {
-                                                        packListFadeIn.restart()
-                                                    } else {
-                                                        packListView.opacity = 1.0
-                                                    }
-                                                })
-                                            } else {
-                                                packStackFadeIn.stop()
-                                                packDetailStackContainer.opacity = 0.0
-                                                if (typeof packSongListView !== "undefined") {
-                                                    packSongListView.scrollToSelectedSong()
-                                                }
-                                                Qt.callLater(function() {
-                                                    if (packDetailStackContainer.visible) {
-                                                        packStackFadeIn.restart()
-                                                    } else {
-                                                        packDetailStackContainer.opacity = 1.0
-                                                    }
-                                                })
+                                        if (statsRoot.listPaneCovered) {
+                                            listScrollConnections.placePending = true
+                                            return
+                                        }
+                                        if (statsRoot.isPackMode && statsRoot.isPackSelected) {
+                                            if (typeof packSongListView !== "undefined") {
+                                                packSongListView.scrollToSelectedSong()
                                             }
                                         }
                                     }
 
                                     function onIsGridModeChanged() {
-                                        if (statsRoot.isGridMode) {
-                                            if (!statsRoot.gridViewsLoaded) {
-                                                statsRoot.gridViewsLoaded = true
-                                            }
-                                            var glv = statsRoot.gridListViewItem
-                                            if (glv && typeof glv.startEntryFadeIn === "function") {
-                                                glv.startEntryFadeIn()
-                                            }
+                                        if (statsRoot.isGridMode && !statsRoot.gridViewsLoaded) {
+                                            statsRoot.gridViewsLoaded = true
                                         }
                                     }
 
                                     function onIsPackSelectedChanged() {
+                                        if (statsRoot.listPaneCovered) {
+                                            listScrollConnections.placePending = true
+                                            if (!statsRoot.isPackSelected) {
+                                                var prevPackId = selectedPackHeaderCard.pItem ? selectedPackHeaderCard.pItem.id : null
+                                                var prevItems = (statisticsHandler ? statsRoot.packItemsValue() : null) || []
+                                                var found = false
+                                                for (var k = 0; k < prevItems.length; k++) {
+                                                    if (prevItems[k] && prevItems[k].id === prevPackId) { found = true; break }
+                                                }
+                                                if (!found) packListView.contentY = 0
+                                            }
+                                            return
+                                        }
                                         if (statsRoot.isPackSelected) {
-                                            packStackFadeIn.stop()
-                                            packDetailStackContainer.opacity = 0.0
                                             if (typeof packSongListView !== "undefined") {
                                                 packSongListView.scrollToSelectedSong()
                                             }
-                                            Qt.callLater(function() {
-                                                if (packDetailStackContainer.visible) {
-                                                    packStackFadeIn.restart()
-                                                } else {
-                                                    packDetailStackContainer.opacity = 1.0
-                                                }
-                                            })
                                         } else {
-                                            packListFadeIn.stop()
-                                            packListView.opacity = 0.0
                                             var currentPackId = selectedPackHeaderCard.pItem ? selectedPackHeaderCard.pItem.id : null
                                             var targetIndex = -1
-                                            var items = (statisticsHandler ? statisticsHandler.packItems : null) || []
+                                            var items = (statisticsHandler ? statsRoot.packItemsValue() : null) || []
                                             for (var i = 0; i < items.length; i++) {
                                                 if (items[i] && items[i].id === currentPackId) {
                                                     targetIndex = i
@@ -2320,13 +2724,6 @@ Item {
                                             if (targetIndex < 0) {
                                                 packListView.contentY = 0
                                             }
-                                            Qt.callLater(function() {
-                                                if (packListView.visible) {
-                                                    packListFadeIn.restart()
-                                                } else {
-                                                    packListView.opacity = 1.0
-                                                }
-                                            })
                                         }
                                     }
                                 }
@@ -2341,18 +2738,33 @@ Item {
                                         triggerScroll(mode, isReset)
                                     }
 
-                                    function triggerScroll(mode, isReset) {
-                                        if (isReset) {
-                                            if (songListView.visible) {
-                                                songListFadeIn.stop()
-                                                songListView.opacity = 0.0
-                                            } else if (packListView.visible) {
-                                                packListFadeIn.stop()
-                                                packListView.opacity = 0.0
-                                            } else if (packDetailStackContainer.visible) {
-                                                packStackFadeIn.stop()
-                                                packDetailStackContainer.opacity = 0.0
+                                    // Set while listTransition runs its actions: the list is placed once, synchronously,
+                                    // when they finish (placeAfterTransition), under the snapshot.
+                                    property bool placePending: false
+                                    property int placeMode: ListView.Contain
+
+                                    function placeAfterTransition() {
+                                        if (!placePending) return
+                                        placePending = false
+                                        if (statisticsHandler && songListView.visible) {
+                                            // positionViewAtIndex applies the pending reset and builds delegates
+                                            // only around the target (delegates are fixed height: one pass is exact).
+                                            var idx = statisticsHandler.selectedIndex
+                                            if (idx >= 0 && idx < songListView.count) {
+                                                songListView.positionViewAtIndex(idx, placeMode)
                                             }
+                                        } else if (packDetailStackContainer.visible) {
+                                            packSongListView.placeAtSelectedSong()
+                                        }
+                                        // Pack list: contentY was set by the action itself (closePack / deselect).
+                                        statsRoot._pm("list_content")
+                                    }
+
+                                    function triggerScroll(mode, isReset) {
+                                        if (statsRoot.listPaneCovered) {
+                                            placePending = true
+                                            placeMode = mode
+                                            return
                                         }
                                         if (isScrollPending) return
                                         isScrollPending = true
@@ -2370,7 +2782,7 @@ Item {
                                                 }
                                             }
 
-                                            // Pass 2: delegate 지오메트리 측정 완료 후 정밀 재포지셔닝 & 페이드인
+                                            // Pass 2: delegate 지오메트리 측정 완료 후 정밀 재포지셔닝
                                             Qt.callLater(function() {
                                                 isScrollPending = false
                                                 if (statisticsHandler && songListView.visible) {
@@ -2379,24 +2791,8 @@ Item {
                                                         songListView.positionViewAtIndex(idx2, mode)
                                                     }
                                                 }
-                                                if (songListView.visible) {
-                                                    if (songListView.opacity < 1.0) {
-                                                        songListFadeIn.restart()
-                                                    } else {
-                                                        songListView.opacity = 1.0
-                                                    }
-                                                } else if (packListView.visible) {
-                                                    if (packListView.opacity < 1.0) {
-                                                        packListFadeIn.restart()
-                                                    } else {
-                                                        packListView.opacity = 1.0
-                                                    }
-                                                } else if (packDetailStackContainer.visible) {
-                                                    if (packDetailStackContainer.opacity < 1.0) {
-                                                        packStackFadeIn.restart()
-                                                    } else {
-                                                        packDetailStackContainer.opacity = 1.0
-                                                    }
+                                                if (songListView.visible || packListView.visible || packDetailStackContainer.visible) {
+                                                    statsRoot._pm("list_content")
                                                 }
                                             })
                                         })
@@ -2425,6 +2821,7 @@ Item {
                                         width: ListView.view.width
                                         height: 70
                                         property bool isChildHovered: false
+                                        ListView.onReused: isChildHovered = false
                                         readonly property bool isItemHovered: delegateMouse.containsMouse || isChildHovered
                                         color: (!isNarrow && index === currentSongIndex) ? Theme.bgSelected : (isItemHovered ? Theme.bgItemHover : "transparent")
                                         radius: 10
@@ -2519,7 +2916,7 @@ Item {
                                                     cache: true
                                                     smooth: true
                                                     antialiasing: true
-                                                    sourceSize: Qt.size(width * 2, height * 2)
+                                                    sourceSize: Qt.size(Math.ceil(50 * Theme.screenDpr), Math.ceil(50 * Theme.screenDpr))
                                                     visible: status === Image.Ready
                                                 }
                                                 
@@ -2653,107 +3050,184 @@ Item {
                                                     property bool isStandaloneMode: statisticsHandler && (statisticsHandler.sortMode === "title" || statisticsHandler.sortMode === "level")
                                                     property bool isLevelSort: statisticsHandler && statisticsHandler.sortMode === "level"
                                                     
-                                                    Repeater {
-                                                        model: rowModel.filteredDifficulties || []
-                                                        
-                                                        Row {
-                                                            property bool isHighlighted: {
-                                                                // In title sort or modes without best tracking, highlight all
-                                                                if (difficultyRow.bestDiff < 0) return true
-                                                                // Otherwise, only highlight if this is the best difficulty
-                                                                return modelData.difficulty === difficultyRow.bestDiff
-                                                            }
-                                                            spacing: 0
-                                                            // Separator (before each item except the first)
-                                                            Text {
-                                                                text: (index > 0 && (function() { var l = rowModel.filteredDifficulties || []; var p = l[index - 1]; return Boolean(p && p.isFavorite && isRowSelected) || isItemHovered })()) ? "/ " : " / "
-                                                                font.pixelSize: difficultyRow.isStandaloneMode ? 13 : 11
-                                                                color: Theme.textFaint
-                                                                visible: index > 0
-                                                            }
-                                                            // Level with difficulty color (or gray if not highlighted)
-                                                            Item {
-                                                                width: levelText.width
-                                                                height: levelText.height
-                                                                Text {
-                                                                    id: levelText
-                                                                    text: String(modelData.level || "")
-                                                                    font.bold: true
-                                                                    font.pixelSize: difficultyRow.isStandaloneMode ? 13 : 11
-                                                                    color: isHighlighted ? Theme.getDiffColor(modelData.diffColorTag || modelData.difficulty) : Theme.textDimmed
-                                                                }
-                                                                // Floating badge overlay
-                                                                Row {
-                                                                    property bool isValueAbove: Boolean((highlightedScoreText && highlightedScoreText.visible) || (!difficultyRow.isStandaloneMode && rowModel.displayValue && rowModel.displayValue !== ""))
-                                                                    property string lvlStr: String(modelData.level || "")
-                                                                    z: 10
-                                                                    spacing: -2
-                                                                    anchors.horizontalCenter: parent.horizontalCenter
-                                                                    anchors.horizontalCenterOffset: (lvlStr === "10" || lvlStr === "11") ? 1 : 0
-                                                                    anchors.top: isValueAbove ? parent.bottom : undefined
-                                                                    anchors.bottom: isValueAbove ? undefined : parent.top
-                                                                    anchors.topMargin: isValueAbove ? -3 : 0
-                                                                    anchors.bottomMargin: isValueAbove ? 0 : -2
-                                                                    visible: (modelData.ignoreChart || false) || (modelData.skillIssues || false) || (modelData.hardBpm || false)
-                                                                    SheetFlag {
-                                                                        flag: "trap"
-                                                                        size: 6
-                                                                        visible: modelData.ignoreChart || false
-                                                                        opacity: isHighlighted ? 1.0 : 0.4
-                                                                    }
-                                                                    SheetFlag {
-                                                                        flag: "individual"
-                                                                        size: 6
-                                                                        visible: modelData.skillIssues || false
-                                                                        opacity: isHighlighted ? 1.0 : 0.4
-                                                                    }
-                                                                    SheetFlag {
-                                                                        flag: "hard_bpm"
-                                                                        size: 6
-                                                                        visible: modelData.hardBpm || false
-                                                                        opacity: isHighlighted ? 1.0 : 0.4
-                                                                    }
-                                                                }
-                                                            }
+                                                    readonly property bool needsDetail: DiffLineMarkup.needsDetail(rowModel.filteredDifficulties, isItemHovered, isRowSelected)
 
-                                                            // Zero Space Chart Favorite Button (13x13)
-                                                            Rectangle {
-                                                                id: chartFavBtn
-                                                                z: 2
-                                                                property bool showChartFav: Boolean((isRowSelected && modelData.isFavorite) || isItemHovered)
-                                                                visible: showChartFav
-                                                                width: visible ? 13 : 0
-                                                                height: 13
-                                                                radius: 6.5
-                                                                anchors.verticalCenter: parent.verticalCenter
-                                                                clip: true
-                                                                property bool effectiveFav: chartFavMouse.pressed ? !Boolean(modelData.isFavorite) : Boolean(modelData.isFavorite)
-                                                                color: (chartFavMouse.containsMouse && !chartFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
+                                                    // Common case: the whole line as one StyledText, drawn the same as the per-difficulty
+                                                    // Row below (a fast scroll-bar drag builds a whole screen of rows per frame).
+                                                    Text {
+                                                        id: songDiffLineText
+                                                        objectName: "songDiffLineText"
+                                                        visible: !difficultyRow.needsDetail
+                                                        textFormat: Text.StyledText
+                                                        font.pixelSize: difficultyRow.isStandaloneMode ? 13 : 11
+                                                        text: visible ? DiffLineMarkup.markup(rowModel.filteredDifficulties, difficultyRow.bestDiff,
+                                                                                              function(d) { return Theme.getDiffColor(d.diffColorTag || d.difficulty) },
+                                                                                              Theme.textFaint, Theme.textDimmed) : ""
 
-                                                                FavGlyph {
-                                                                    filled: parent.effectiveFav
-                                                                    pixelSize: 9
-                                                                    glyphColor: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
-                                                                }
-
-                                                                MouseArea {
-                                                                    id: chartFavMouse
-                                                                    anchors.fill: parent
-                                                                    hoverEnabled: true
-                                                                    cursorShape: Qt.PointingHandCursor
-                                                                    onEntered: isChildHovered = true
-                                                                    onExited: isChildHovered = false
-                                                                    onClicked: (mouse) => {
-                                                                        mouse.accepted = true
-                                                                        if (statisticsHandler && rowModel.arcaeaId) {
-                                                                            statisticsHandler.toggleChartFavorite(rowModel.arcaeaId, modelData.difficulty)
+                                                        // Flag badges over the flagged levels: a level-sized box where the Row would put that level,
+                                                        // holding the same badge as the per-difficulty Row below (same anchors, so same pixels).
+                                                        // Built only for rows with a flag: measuring the levels costs text shaping per row.
+                                                        Loader {
+                                                            objectName: "songDiffLineBadges"
+                                                            active: !difficultyRow.needsDetail && DiffLineMarkup.hasFlags(rowModel.filteredDifficulties)
+                                                            sourceComponent: Item {
+                                                                Repeater {
+                                                                    model: DiffLineMarkup.badgeSlots(rowModel.filteredDifficulties,
+                                                                        (difficultyRow.isStandaloneMode ? diffLineSepFm13 : diffLineSepFm11).advanceWidth(" / "),
+                                                                        function(s) { return (difficultyRow.isStandaloneMode ? diffLineLevelFm13 : diffLineLevelFm11).advanceWidth(s) })
+                                                                    Item {
+                                                                        x: modelData.x
+                                                                        width: modelData.w
+                                                                        height: songDiffLineText.height
+                                                                        Loader {
+                                                                            readonly property var chart: modelData.d
+                                                                            property bool isValueAbove: Boolean((highlightedScoreText && highlightedScoreText.visible) || (!difficultyRow.isStandaloneMode && rowModel.displayValue && rowModel.displayValue !== ""))
+                                                                            property string lvlStr: String(chart.level || "")
+                                                                            z: 10
+                                                                            anchors.horizontalCenter: parent.horizontalCenter
+                                                                            anchors.horizontalCenterOffset: (lvlStr === "10" || lvlStr === "11") ? 1 : 0
+                                                                            anchors.top: isValueAbove ? parent.bottom : undefined
+                                                                            anchors.bottom: isValueAbove ? undefined : parent.top
+                                                                            anchors.topMargin: isValueAbove ? -3 : 0
+                                                                            anchors.bottomMargin: isValueAbove ? 0 : -2
+                                                                            sourceComponent: Row {
+                                                                                spacing: -2
+                                                                                readonly property real flagOpacity: (difficultyRow.bestDiff < 0 || modelData.d.difficulty === difficultyRow.bestDiff) ? 1.0 : 0.4
+                                                                                Repeater {
+                                                                                    model: DiffLineMarkup.flagsOf(modelData.d)
+                                                                                    SheetFlag { flag: modelData; size: 6; opacity: parent.flagOpacity }
+                                                                                }
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
                                                             }
                                                         }
                                                     }
-                                                    
+
+                                                    // Rows with chart hearts (hovered row, favorite chart on the selected row) build one item
+                                                    // set per difficulty: the hearts sit between the levels and tighten the separators.
+                                                    Loader {
+                                                        objectName: "songDiffLineDetail"
+                                                        active: difficultyRow.needsDetail
+                                                        visible: active
+                                                        sourceComponent: Row {
+                                                            spacing: 0
+                                                            Repeater {
+                                                                model: rowModel.filteredDifficulties || []
+                                                        
+                                                                Row {
+                                                                    property bool isHighlighted: {
+                                                                        // In title sort or modes without best tracking, highlight all
+                                                                        if (difficultyRow.bestDiff < 0) return true
+                                                                        // Otherwise, only highlight if this is the best difficulty
+                                                                        return modelData.difficulty === difficultyRow.bestDiff
+                                                                    }
+                                                                    spacing: 0
+                                                                    // Separator (before each item except the first)
+                                                                    Text {
+                                                                        text: (index > 0 && (function() { var l = rowModel.filteredDifficulties || []; var p = l[index - 1]; return Boolean(p && p.isFavorite && isRowSelected) || isItemHovered })()) ? "/ " : " / "
+                                                                        font.pixelSize: difficultyRow.isStandaloneMode ? 13 : 11
+                                                                        color: Theme.textFaint
+                                                                        visible: index > 0
+                                                                    }
+                                                                    // Level with difficulty color (or gray if not highlighted)
+                                                                    Item {
+                                                                        width: levelText.width
+                                                                        height: levelText.height
+                                                                        Text {
+                                                                            id: levelText
+                                                                            text: String(modelData.level || "")
+                                                                            font.bold: true
+                                                                            font.pixelSize: difficultyRow.isStandaloneMode ? 13 : 11
+                                                                            color: isHighlighted ? Theme.getDiffColor(modelData.diffColorTag || modelData.difficulty) : Theme.textDimmed
+                                                                        }
+                                                                        // Floating badge overlay. Created only for charts that carry a flag: rows are
+                                                                        // built in bulk (a fast scroll-bar drag builds a whole screen per frame) and
+                                                                        // three hidden SheetFlag icons per difficulty dominated a row's creation cost.
+                                                                        Loader {
+                                                                            property bool isValueAbove: Boolean((highlightedScoreText && highlightedScoreText.visible) || (!difficultyRow.isStandaloneMode && rowModel.displayValue && rowModel.displayValue !== ""))
+                                                                            property string lvlStr: String(modelData.level || "")
+                                                                            z: 10
+                                                                            anchors.horizontalCenter: parent.horizontalCenter
+                                                                            anchors.horizontalCenterOffset: (lvlStr === "10" || lvlStr === "11") ? 1 : 0
+                                                                            anchors.top: isValueAbove ? parent.bottom : undefined
+                                                                            anchors.bottom: isValueAbove ? undefined : parent.top
+                                                                            anchors.topMargin: isValueAbove ? -3 : 0
+                                                                            anchors.bottomMargin: isValueAbove ? 0 : -2
+                                                                            active: (modelData.ignoreChart || false) || (modelData.skillIssues || false) || (modelData.hardBpm || false)
+                                                                            visible: active
+                                                                            sourceComponent: Row {
+                                                                                spacing: -2
+                                                                                SheetFlag {
+                                                                                    flag: "trap"
+                                                                                    size: 6
+                                                                                    visible: modelData.ignoreChart || false
+                                                                                    opacity: isHighlighted ? 1.0 : 0.4
+                                                                                }
+                                                                                SheetFlag {
+                                                                                    flag: "individual"
+                                                                                    size: 6
+                                                                                    visible: modelData.skillIssues || false
+                                                                                    opacity: isHighlighted ? 1.0 : 0.4
+                                                                                }
+                                                                                SheetFlag {
+                                                                                    flag: "hard_bpm"
+                                                                                    size: 6
+                                                                                    visible: modelData.hardBpm || false
+                                                                                    opacity: isHighlighted ? 1.0 : 0.4
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+
+                                                                    // Zero Space Chart Favorite Button (13x13)
+                                                                    // Created only while shown (selected favorite or hovered row), for the same
+                                                                    // bulk-creation reason as the flag badge above.
+                                                                    Loader {
+                                                                        z: 2
+                                                                        property bool showChartFav: Boolean((isRowSelected && modelData.isFavorite) || isItemHovered)
+                                                                        active: showChartFav
+                                                                        visible: active
+                                                                        width: active ? 13 : 0
+                                                                        height: 13
+                                                                        anchors.verticalCenter: parent.verticalCenter
+                                                                        sourceComponent: Rectangle {
+                                                                            id: chartFavBtn
+                                                                            width: 13
+                                                                            height: 13
+                                                                            radius: 6.5
+                                                                            clip: true
+                                                                            property bool effectiveFav: chartFavMouse.pressed ? !Boolean(modelData.isFavorite) : Boolean(modelData.isFavorite)
+                                                                            color: (chartFavMouse.containsMouse && !chartFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
+
+                                                                            FavGlyph {
+                                                                                filled: parent.effectiveFav
+                                                                                pixelSize: 9
+                                                                                glyphColor: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
+                                                                            }
+
+                                                                            MouseArea {
+                                                                                id: chartFavMouse
+                                                                                anchors.fill: parent
+                                                                                hoverEnabled: true
+                                                                                cursorShape: Qt.PointingHandCursor
+                                                                                onEntered: isChildHovered = true
+                                                                                onExited: isChildHovered = false
+                                                                                onClicked: (mouse) => {
+                                                                                    mouse.accepted = true
+                                                                                    if (statisticsHandler && rowModel.arcaeaId) {
+                                                                                        statisticsHandler.toggleChartFavorite(rowModel.arcaeaId, modelData.difficulty)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
                                                     // BP value in parentheses for level sort (song mode)
                                                     Text {
                                                         text: " (" + (rowModel.bp ? rowModel.bp.toFixed(1) : "0.0") + ")"
@@ -2797,70 +3271,79 @@ Item {
                                                                 color: Theme.getDiffColor(rowModel.diffColorTag || rowModel.difficulty)
                                                             }
 
-                                                            // Chart Favorite Button (Chart Mode, 13x13)
-                                                            Rectangle {
-                                                                id: singleChartFavItem
+                                                            // Chart Favorite Button (Chart Mode, 13x13). Created only while shown: every List row
+                                                            // otherwise builds this hidden icon too (rows are built in bulk during a scroll-bar drag).
+                                                            Loader {
                                                                 z: 2
                                                                 property bool showSingleFav: Boolean(rowModel.isChartFavorite || isItemHovered || isRowSelected)
-                                                                visible: showSingleFav
-                                                                width: visible ? 13 : 0
+                                                                active: showSingleFav
+                                                                visible: active
+                                                                width: active ? 13 : 0
                                                                 height: 13
-                                                                radius: 6.5
                                                                 anchors.verticalCenter: parent.verticalCenter
-                                                                clip: true
-                                                                property bool effectiveFav: singleChartFavMouse.pressed ? !Boolean(rowModel.isChartFavorite) : Boolean(rowModel.isChartFavorite)
-                                                                color: (singleChartFavMouse.containsMouse && !singleChartFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
+                                                                sourceComponent: Rectangle {
+                                                                    id: singleChartFavItem
+                                                                    width: 13
+                                                                    height: 13
+                                                                    radius: 6.5
+                                                                    clip: true
+                                                                    property bool effectiveFav: singleChartFavMouse.pressed ? !Boolean(rowModel.isChartFavorite) : Boolean(rowModel.isChartFavorite)
+                                                                    color: (singleChartFavMouse.containsMouse && !singleChartFavMouse.pressed) ? Theme.favoriteHoverBg : "transparent"
 
-                                                                FavGlyph {
-                                                                    filled: parent.effectiveFav
-                                                                    pixelSize: 10
-                                                                    glyphColor: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
-                                                                }
+                                                                    FavGlyph {
+                                                                        filled: parent.effectiveFav
+                                                                        pixelSize: 10
+                                                                        glyphColor: parent.effectiveFav ? Theme.favoriteActive : Theme.favoriteInactive
+                                                                    }
 
-                                                                MouseArea {
-                                                                    id: singleChartFavMouse
-                                                                    anchors.fill: parent
-                                                                    hoverEnabled: true
-                                                                    cursorShape: Qt.PointingHandCursor
-                                                                    onEntered: isChildHovered = true
-                                                                    onExited: isChildHovered = false
-                                                                    onClicked: (mouse) => {
-                                                                        mouse.accepted = true
-                                                                        if (statisticsHandler && rowModel.arcaeaId) {
-                                                                            statisticsHandler.toggleChartFavorite(rowModel.arcaeaId, rowModel.difficulty)
+                                                                    MouseArea {
+                                                                        id: singleChartFavMouse
+                                                                        anchors.fill: parent
+                                                                        hoverEnabled: true
+                                                                        cursorShape: Qt.PointingHandCursor
+                                                                        onEntered: isChildHovered = true
+                                                                        onExited: isChildHovered = false
+                                                                        onClicked: (mouse) => {
+                                                                            mouse.accepted = true
+                                                                            if (statisticsHandler && rowModel.arcaeaId) {
+                                                                                statisticsHandler.toggleChartFavorite(rowModel.arcaeaId, rowModel.difficulty)
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
                                                             }
                                                         }
 
-                                                        // Floating badge overlay
-                                                        Row {
+                                                        // Floating badge overlay (created only for a flagged chart, like the song-mode badges)
+                                                        Loader {
                                                             property bool isValueAbove: Boolean((highlightedScoreText && highlightedScoreText.visible) || (!(statisticsHandler && (statisticsHandler.sortMode === "title" || statisticsHandler.sortMode === "level")) && rowModel.displayValue && rowModel.displayValue !== ""))
                                                             property string lvlStr: String(rowModel.level || "")
                                                             z: 10
-                                                            spacing: -2
                                                             anchors.horizontalCenter: parent.left
                                                             anchors.horizontalCenterOffset: chartLevelRow.x + chartLevelNumText.x + chartLevelNumText.width / 2 + ((lvlStr === "10" || lvlStr === "11") ? 1 : 0)
                                                             anchors.top: isValueAbove ? parent.bottom : undefined
                                                             anchors.bottom: isValueAbove ? undefined : parent.top
                                                             anchors.topMargin: isValueAbove ? -3 : 0
                                                             anchors.bottomMargin: isValueAbove ? 0 : -2
-                                                            visible: (rowModel.ignoreChart || false) || (rowModel.skillIssues || false) || (rowModel.hardBpm || false)
-                                                            SheetFlag {
-                                                                flag: "trap"
-                                                                size: 6
-                                                                visible: rowModel.ignoreChart || false
-                                                            }
-                                                            SheetFlag {
-                                                                flag: "individual"
-                                                                size: 6
-                                                                visible: rowModel.skillIssues || false
-                                                            }
-                                                            SheetFlag {
-                                                                flag: "hard_bpm"
-                                                                size: 6
-                                                                visible: rowModel.hardBpm || false
+                                                            active: (rowModel.ignoreChart || false) || (rowModel.skillIssues || false) || (rowModel.hardBpm || false)
+                                                            visible: active
+                                                            sourceComponent: Row {
+                                                                spacing: -2
+                                                                SheetFlag {
+                                                                    flag: "trap"
+                                                                    size: 6
+                                                                    visible: rowModel.ignoreChart || false
+                                                                }
+                                                                SheetFlag {
+                                                                    flag: "individual"
+                                                                    size: 6
+                                                                    visible: rowModel.skillIssues || false
+                                                                }
+                                                                SheetFlag {
+                                                                    flag: "hard_bpm"
+                                                                    size: 6
+                                                                    visible: rowModel.hardBpm || false
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -3238,18 +3721,7 @@ Item {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                statsRoot.savedPackContentY = packListView.contentY
-                                                packStackFadeIn.stop()
-                                                packDetailStackContainer.opacity = 0.0
-                                                if (statisticsHandler) {
-                                                    statisticsHandler.togglePackExpansion(packItem.id)
-                                                }
-                                                var narrow = (typeof statsRoot !== "undefined") ? Boolean(statsRoot.isNarrow) : false
-                                                if (narrow) {
-                                                    mobileStack.push(detailPageComponent)
-                                                }
-                                            }
+                                            onClicked: statsRoot.openPack(packItem.id)
                                         }
                                     }
                                 }
@@ -3367,7 +3839,7 @@ Item {
                                                     fillMode: Image.PreserveAspectCrop
                                                     smooth: true
                                                     antialiasing: true
-                                                    sourceSize: Qt.size(width * 2, height * 2)
+                                                    sourceSize: Qt.size(Math.ceil(50 * Theme.screenDpr), Math.ceil(50 * Theme.screenDpr))
                                                     visible: status === Image.Ready
                                                 }
 
@@ -3602,11 +4074,11 @@ Item {
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
-                                                if (statisticsHandler && statisticsHandler.currentPack) {
+                                                if (statisticsHandler && statsRoot.currentPackValue()) {
                                                     var sid = songItemData ? statsRoot.parseValidSongDbId(songItemData.songDbId) : -1
                                                     var songRef = sid >= 0 ? sid : (songItemData ? songItemData.id : "")
                                                     if (songRef !== undefined && songRef !== null && songRef !== "") {
-                                                        statisticsHandler.selectPackSong(statisticsHandler.currentPack.id, songRef)
+                                                        statisticsHandler.selectPackSong(statsRoot.currentPackValue().id, songRef)
                                                     }
                                                 }
                                                 var narrow = (typeof statsRoot !== "undefined") ? Boolean(statsRoot.isNarrow) : false
@@ -3675,8 +4147,7 @@ Item {
     }
 
     // =========================================================================
-    // =========================================================================
-    // [3.5] 더블 버퍼 뷰포트 정적 슬롯 컴포넌트 (DetailedSlotViewComponent)
+    // [3.5] 상세 뷰 정적 슬롯 컴포넌트 (DetailedSlotViewComponent)
     // =========================================================================
     Component {
         id: detailedSlotViewComponent
@@ -3687,6 +4158,10 @@ Item {
 
             property string viewType: "EMPTY_SONG" // "SONG_DETAIL", "PACK_SUB_SONG", "PACK_DASHBOARD", "GRID_VIEW", "GRID_SUB_SONG", "EMPTY_SONG", "EMPTY_PACK"
             property var payload: null
+            // Typed warm caches so packDashboardScrollView / songDetailScrollView never see the
+            // other view's payload or drop to null while hidden (avoids Repeater teardown/rebuild).
+            property var songData: null
+            property var packData: null
             property bool showBackToPack: false
             property bool showBackToGrid: false
 
@@ -3704,25 +4179,17 @@ Item {
 
             // 스코프 해결 프로퍼티들 (슬롯 내부 자식들이 상위 ID를 참조할 수 있도록 매핑)
             readonly property var detailedViewStackContainer: (parent && parent.parent) ? parent.parent : null
-            readonly property bool isCrossfading: Boolean(detailedViewStackContainer && detailedViewStackContainer.isCrossfading)
-            readonly property var cachedLastSong: detailedViewStackContainer ? detailedViewStackContainer.cachedLastSong : null
-            readonly property var cachedLastPack: detailedViewStackContainer ? detailedViewStackContainer.cachedLastPack : null
-            readonly property bool isPackDashboardTarget: Boolean(detailedViewStackContainer && detailedViewStackContainer.isPackDashboardTarget)
-            readonly property bool wasSongSelectedBeforeTransition: Boolean(detailedViewStackContainer && detailedViewStackContainer.wasSongSelectedBeforeTransition)
-            readonly property bool wasPackSelectedBeforeTransition: Boolean(detailedViewStackContainer && detailedViewStackContainer.wasPackSelectedBeforeTransition)
-            readonly property bool isDeselectingPack: Boolean(detailedViewStackContainer && detailedViewStackContainer.isDeselectingPack)
-            readonly property bool wasInPackDetailViewBeforeDeselect: Boolean(detailedViewStackContainer && detailedViewStackContainer.wasInPackDetailViewBeforeDeselect)
+            // No slot-level currentSong / currentPack / difficultiesToShow: children read their own view's
+            // (songDetailScrollView.currentSong, packDashboardScrollView.currentPack). An unqualified name
+            // inside this component resolves to slotRoot, so do not reintroduce same-named slot properties.
 
-            // 슬롯 로컬 프로퍼티들
-            readonly property var currentSong: (viewType === "SONG_DETAIL" || viewType === "PACK_SUB_SONG" || viewType === "GRID_SUB_SONG") ? payload : null
-            readonly property var currentPack: (viewType === "PACK_DASHBOARD") ? payload : null
-
-            readonly property var difficultiesToShow: {
-                if (!currentSong) return []
-                if (currentSong.allDifficulties) {
-                    return currentSong.allDifficulties
-                }
-                return []
+            // Opaque card backdrop inside the capture target so detailTransition's ShaderEffectSource
+            // never renders AA text or borders onto a transparent FBO (matches 2acd400 for list views).
+            Rectangle {
+                z: -1
+                anchors.fill: parent
+                color: statsRoot.isNarrow ? Theme.bgWindow : Theme.bgCard
+                radius: statsRoot.isNarrow ? 0 : 20
             }
 
             // Empty Song State Text (Slot-level isolation: zero layout jump)
@@ -3758,312 +4225,187 @@ Item {
                 visible: slotRoot.viewType === "EMPTY_PACK"
             }
 
-                    // [Pack Dashboard View]
-                    ScrollView {
-                        id: packDashboardScrollView
-                        objectName: "packDashboardScrollView"
-                        anchors.fill: parent
-                        contentWidth: availableWidth
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        ScrollBar.vertical.policy: ScrollBar.AlwaysOff
-                        clip: true
-                        visible: slotRoot.viewType === "PACK_DASHBOARD"
+            // [Pack Dashboard View]
+            ScrollView {
+                id: packDashboardScrollView
+                objectName: "packDashboardScrollView"
+                anchors.fill: parent
+                readonly property bool isActiveView: slotRoot.viewType === "PACK_DASHBOARD"
+                Binding on contentWidth {
+                    when: packDashboardScrollView.isActiveView
+                    value: packDashboardScrollView.availableWidth
+                    restoreMode: Binding.RestoreNone
+                }
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical.policy: ScrollBar.AlwaysOff
+                clip: true
+                visible: slotRoot.viewType === "PACK_DASHBOARD"
 
-                        function _disableScroll() {
-                            if (contentItem) {
-                                contentItem.interactive = false
-                                contentItem.boundsBehavior = Flickable.StopAtBounds
-                                if (contentItem.contentY !== 0) contentItem.contentY = 0
-                            }
-                        }
-                        Component.onCompleted: _disableScroll()
-                        onContentItemChanged: _disableScroll()
+                function _disableScroll() {
+                    if (contentItem) {
+                        contentItem.interactive = false
+                        contentItem.boundsBehavior = Flickable.StopAtBounds
+                        if (contentItem.contentY !== 0) contentItem.contentY = 0
+                    }
+                }
+                Component.onCompleted: {
+                    contentWidth = availableWidth
+                    _disableScroll()
+                }
+                onContentItemChanged: _disableScroll()
 
-                        Connections {
-                            target: packDashboardScrollView.contentItem
-                            ignoreUnknownSignals: true
-                            function onContentYChanged() {
-                                if (packDashboardScrollView.contentItem && packDashboardScrollView.contentItem.contentY !== 0) {
-                                    packDashboardScrollView.contentItem.contentY = 0
-                                }
-                            }
-                        }
-
-                        opacity: 1.0
-
-                        NumberAnimation {
-                            id: packDashboardFadeIn
-                            target: packDashboardScrollView
-                            property: "opacity"
-                            running: false
-                            from: 1.0
-                            to: 1.0
-                            duration: 140
-                            easing.type: Easing.OutQuad
-                            onFinished: {
-                                // Detailed View 전환은 detailedViewStackContainer.onTransitionFinished 에서 일원화 관리
-                                if (false) { detailedViewStackContainer.isCrossfading = false }
-                                if (typeof songDetailView !== "undefined" && songDetailView) songDetailView.reset()
-                                if (typeof bgImage !== "undefined" && bgImage) bgImage.reset()
-                                if (typeof mainThumbImage !== "undefined" && mainThumbImage) mainThumbImage.reset()
-                            }
-                        }
-
-                        NumberAnimation {
-                            id: packDashboardFadeOut
-                            target: packDashboardScrollView
-                            property: "opacity"
-                            running: false
-                            from: 1.0
-                            to: 1.0
-                            duration: 140
-                            easing.type: Easing.OutQuad
-                            onFinished: {
-                                // Detailed View 전환은 detailedViewStackContainer.onTransitionFinished 에서 일원화 관리
-                                if (false) { detailedViewStackContainer.isCrossfading = false }
-                            }
-                        }
-
-                        onVisibleChanged: {
-                            if (visible) {
-                                if (!detailedViewStackContainer.isCrossfading) {
-                                    packDashboardFadeIn.restart()
-                                }
-                            }
-                        }
-
-                        property var currentPack: slotRoot.currentPack ? slotRoot.currentPack : ((detailedViewStackContainer.cachedLastPack || statsRoot.cachedLastPack) ? (detailedViewStackContainer.cachedLastPack || statsRoot.cachedLastPack) : (statisticsHandler ? statisticsHandler.currentPack : null))
-
-                        ColumnLayout {
-                            width: parent.width
-                            spacing: 16
-
-                            // Empty State placeholder kept for test contract preservation (handled cleanly by slotEmptyPackText at slot level)
-                            Text {
-                                id: packEmptyStateText
-                                visible: false && (!statsRoot.isPackSelected || !packDashboardScrollView.currentPack)
-                                text: qsTr("Select a pack from the list to view details")
-                                color: Theme.textLight
-                                font.pixelSize: 16
-                                Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredHeight: 0
-                                Layout.topMargin: 0
-                                opacity: 0.0
-                                onVisibleChanged: {
-                                    if (visible) {
-                                        packEmptyStateFadeIn.restart()
-                                    }
-                                }
-                            }
-
-                            NumberAnimation {
-                                id: packEmptyStateFadeIn
-                                target: packEmptyStateText
-                                property: "opacity"
-                                running: false
-                                from: 0.0
-                                to: 1.0
-                                duration: 140
-                                easing.type: Easing.OutQuad
-                            }
-
-                            // Content Column when currentPack is valid
-                            ColumnLayout {
-                                id: packDashboardContentColumn
-                                objectName: "packDashboardContentColumn"
-                                Layout.fillWidth: true
-                                Layout.margins: 0
-                                spacing: 0
-                                visible: Boolean((statsRoot.isPackSelected || slotRoot.viewType === "PACK_DASHBOARD" || statsRoot.isDetailedViewCrossfading) && packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.id)
-
-                                opacity: 1.0
-                                NumberAnimation on opacity {
-                                    id: packDashboardContentFadeIn
-                                    running: false
-                                    from: 0.0
-                                    to: 1.0
-                                    duration: 140
-                                }
-
-                                NumberAnimation {
-                                    id: packDashboardContentFadeOut
-                                    target: packDashboardContentColumn
-                                    property: "opacity"
-                                    running: false
-                                    from: 1.0
-                                    to: 0.0
-                                    duration: 140
-                                    easing.type: Easing.OutQuad
-                                    onFinished: {
-                                        if (detailedViewStackContainer.isDeselectingPack) {
-                                            detailedViewStackContainer.isDeselectingPack = false
-                                            detailedViewStackContainer.wasInPackSubSong = false
-                                            statsRoot.isDetailedViewCrossfading = false
-                                            packDashboardContentColumn.opacity = 1.0
-                                        }
-                                    }
-                                }
-
-                                onVisibleChanged: {
-                                    if (visible) {
-                                        if (!detailedViewStackContainer.isCrossfading && !statsRoot.isDetailedViewCrossfading && !detailedViewStackContainer.isDeselectingPack) {
-                                            packDashboardContentFadeIn.restart()
-                                        } else {
-                                            packDashboardContentColumn.opacity = 1.0
-                                        }
-                                    }
-                                }
-
-
-                                Loader {
-                                    id: packDashboardViewLoader
-                                    Layout.fillWidth: true
-                                    asynchronous: statsRoot._isBackgroundPrewarm && !statsRoot.isPackMode && slotRoot.viewType !== "PACK_DASHBOARD"
-                                    active: statsRoot.packDashboardPrewarmed || statsRoot.isPackMode || slotRoot.viewType === "PACK_DASHBOARD"
-                                    // Pass the pack and viewport height through the Loader: inside the component,
-                                    // `packDashboardScrollView` resolves to StatisticsPackDashboardView's own
-                                    // same-named property (itself), not this ScrollView.
-                                    readonly property var dashboardPack: packDashboardScrollView.currentPack
-                                    readonly property real dashboardAvailableHeight: packDashboardScrollView.availableHeight > 0 ? packDashboardScrollView.availableHeight : packDashboardScrollView.height
-                                    sourceComponent: Component {
-                                        StatisticsPackDashboardView {
-                                            id: packDashboardView
-                                            width: packDashboardViewLoader.width
-                                            availableHeight: packDashboardViewLoader.dashboardAvailableHeight
-                                            currentPack: packDashboardViewLoader.dashboardPack
-                                            isNarrow: statisticsRootItem.isNarrow
-                                            isDiffCramped: statisticsRootItem.isDiffCramped
-                                            statsRoot: statisticsRootItem
-                                        }
-                                    }
-                                }
+                Connections {
+                    target: packDashboardScrollView.contentItem
+                    ignoreUnknownSignals: true
+                    function onContentYChanged() {
+                        if (packDashboardScrollView.contentItem && packDashboardScrollView.contentItem.contentY !== 0) {
+                            packDashboardScrollView.contentItem.contentY = 0
                         }
                     }
                 }
 
-                // [Song Detail View]
-                ScrollView {
-                    id: songDetailScrollView
-                    anchors.fill: parent
-                    contentWidth: availableWidth; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff; clip: true
-                    visible: slotRoot.viewType === "SONG_DETAIL" || slotRoot.viewType === "PACK_SUB_SONG" || slotRoot.viewType === "GRID_SUB_SONG"
+                opacity: 1.0
 
-                    property var currentSong: slotRoot.currentSong ? slotRoot.currentSong : ((detailedViewStackContainer.cachedLastSong) ? detailedViewStackContainer.cachedLastSong : statsRoot.currentSong)
-
-                    opacity: 1.0
-
-                    NumberAnimation {
-                        id: songDetailFadeIn
-                        target: songDetailScrollView
-                        property: "opacity"
-                        running: false
-                        from: 1.0
-                        to: 1.0
-                        duration: 140
-                        easing.type: Easing.OutQuad
-                        onFinished: {
-                            // Detailed View 전환은 detailedViewStackContainer.onTransitionFinished 에서 일원화 관리
-                            if (false) { detailedViewStackContainer.isCrossfading = false }
-                        }
+                // The dashboard is now the view, so song detail is hidden: release its thumbnails at once
+                // (songDetailScrollView.onVisibleChanged calls ensureLoaded() when it returns).
+                onVisibleChanged: {
+                    if (visible) {
+                        if (typeof songDetailView !== "undefined" && songDetailView) songDetailView.reset()
                     }
+                }
 
-                    NumberAnimation {
-                        id: songDetailFadeOut
-                        target: songDetailScrollView
-                        property: "opacity"
-                        running: false
-                        from: 1.0
-                        to: 1.0
-                        duration: 140
-                        easing.type: Easing.OutQuad
-                        onFinished: {
-                            // Detailed View 전환은 detailedViewStackContainer.onTransitionFinished 에서 일원화 관리
-                            if (false) { detailedViewStackContainer.isCrossfading = false }
-                            if (typeof songDetailView !== "undefined" && songDetailView) songDetailView.reset()
-                            if (typeof bgImage !== "undefined" && bgImage) bgImage.reset()
-                            if (typeof mainThumbImage !== "undefined" && mainThumbImage) mainThumbImage.reset()
-                        }
+                property var currentPack: slotRoot.packData
+
+                ColumnLayout {
+                    Binding on width {
+                        when: packDashboardScrollView.isActiveView
+                        value: packDashboardScrollView.width
+                        restoreMode: Binding.RestoreNone
                     }
+                    Component.onCompleted: width = packDashboardScrollView.width
+                    spacing: 16
 
-                    onVisibleChanged: {
-                        if (visible) {
-                            if (!detailedViewStackContainer.isCrossfading) {
-                                songDetailFadeIn.restart()
-                            }
-                            if (typeof songDetailView !== "undefined" && songDetailView) songDetailView.ensureLoaded()
-                            if (typeof bgImage !== "undefined" && bgImage) bgImage.ensureLoaded()
-                            if (typeof mainThumbImage !== "undefined" && mainThumbImage) mainThumbImage.ensureLoaded()
-                        }
-                    }
-
+                    // Content Column when currentPack is valid
                     ColumnLayout {
-                        width: parent.width; spacing: 16
+                        id: packDashboardContentColumn
+                        objectName: "packDashboardContentColumn"
+                        Layout.fillWidth: true
+                        Layout.margins: 0
+                        spacing: 0
+                        visible: Boolean(slotRoot.viewType === "PACK_DASHBOARD" && packDashboardScrollView.currentPack && packDashboardScrollView.currentPack.id)
 
-                        // 1. Empty state when no song selected (Pack placeholder 규격과 100% 통일)
-                        Text {
-                            visible: !currentSong
-                            text: (statisticsHandler && statisticsHandler.displayMode === "chart") ?
-                                  qsTr("Select a chart from the list to view details") :
-                                  qsTr("Select a song from the list to view details")
-                            color: Theme.textLight
-                            font.pixelSize: 16
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.topMargin: 40
+                        opacity: 1.0
+
+                        Loader {
+                            id: packDashboardViewLoader
+                            Layout.fillWidth: true
+                            asynchronous: statsRoot._isBackgroundPrewarm && !statsRoot.isPackMode && slotRoot.viewType !== "PACK_DASHBOARD"
+                            active: statsRoot.packDashboardPrewarmed || statsRoot.isPackMode || slotRoot.viewType === "PACK_DASHBOARD"
+                            // Pass the pack and viewport height through the Loader: inside the component,
+                            // `packDashboardScrollView` resolves to StatisticsPackDashboardView's own
+                            // same-named property (itself), not this ScrollView.
+                            readonly property var dashboardPack: packDashboardScrollView.currentPack
+                            property real dashboardAvailableHeight: 0
+                            Binding on dashboardAvailableHeight {
+                                when: packDashboardScrollView.isActiveView
+                                value: packDashboardScrollView.availableHeight > 0 ? packDashboardScrollView.availableHeight : packDashboardScrollView.height
+                                restoreMode: Binding.RestoreNone
+                            }
+                            Component.onCompleted: dashboardAvailableHeight = (packDashboardScrollView.availableHeight > 0 ? packDashboardScrollView.availableHeight : packDashboardScrollView.height)
+                            sourceComponent: Component {
+                                StatisticsPackDashboardView {
+                                    id: packDashboardView
+                                    width: packDashboardViewLoader.width
+                                    availableHeight: packDashboardViewLoader.dashboardAvailableHeight
+                                    currentPack: packDashboardViewLoader.dashboardPack
+                                    isNarrow: statisticsRootItem.isNarrow
+                                    isDiffCramped: statisticsRootItem.isDiffCramped
+                                    statsRoot: statisticsRootItem
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // [Song Detail View]
+            ScrollView {
+                id: songDetailScrollView
+                anchors.fill: parent
+                readonly property bool isActiveView: slotRoot.viewType === "SONG_DETAIL" || slotRoot.viewType === "PACK_SUB_SONG" || slotRoot.viewType === "GRID_SUB_SONG"
+                Binding on contentWidth {
+                    when: songDetailScrollView.isActiveView
+                    value: songDetailScrollView.availableWidth
+                    restoreMode: Binding.RestoreNone
+                }
+                Component.onCompleted: contentWidth = availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff; clip: true
+                visible: slotRoot.viewType === "SONG_DETAIL" || slotRoot.viewType === "PACK_SUB_SONG" || slotRoot.viewType === "GRID_SUB_SONG"
+
+                property var currentSong: slotRoot.songData
+
+                opacity: 1.0
+
+                onVisibleChanged: {
+                    if (visible) {
+                        if (typeof songDetailView !== "undefined" && songDetailView) songDetailView.ensureLoaded()
+                        if (typeof bgImage !== "undefined" && bgImage) bgImage.ensureLoaded()
+                        if (typeof mainThumbImage !== "undefined" && mainThumbImage) mainThumbImage.ensureLoaded()
+                    }
+                }
+
+                ColumnLayout {
+                    Binding on width {
+                        when: songDetailScrollView.isActiveView
+                        value: songDetailScrollView.width
+                        restoreMode: Binding.RestoreNone
+                    }
+                    Component.onCompleted: width = songDetailScrollView.width
+                    spacing: 16
+
+                    // 1. Empty state when no song selected (Pack placeholder 규격과 100% 통일)
+                    Text {
+                        visible: !songDetailScrollView.currentSong
+                        text: (statisticsHandler && statisticsHandler.displayMode === "chart") ?
+                              qsTr("Select a chart from the list to view details") :
+                              qsTr("Select a song from the list to view details")
+                        color: Theme.textLight
+                        font.pixelSize: 16
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: 40
+                    }
+
+                    // 2. Content Column when currentSong is valid
+                    ColumnLayout {
+                        id: songDetailContentColumn
+                        Layout.fillWidth: true
+                        spacing: 0
+                        visible: Boolean(songDetailScrollView.currentSong)
+
+                        opacity: 1.0
+
+                        StatisticsSongDetailView {
+                            id: songDetailView
+                            Layout.fillWidth: true
+                            currentSong: songDetailScrollView.currentSong
+                            difficultiesToShow: (songDetailScrollView.currentSong && songDetailScrollView.currentSong.allDifficulties) ? songDetailScrollView.currentSong.allDifficulties : []
+                            showBackToPack: Boolean(typeof slotRoot !== 'undefined' && slotRoot && slotRoot.showBackToPack)
+                            showBackToGrid: Boolean(typeof slotRoot !== 'undefined' && slotRoot && slotRoot.showBackToGrid)
+                            statsRoot: statisticsRootItem
+                            slotRoot: slotRoot
+                            detailedViewStackContainer: detailedViewStackContainer
+                            bestPotentialMarkLimit: statisticsRootItem.bestPotentialMarkLimit
+                            isNarrow: statisticsRootItem.isNarrow
+                            isDiffCramped: statisticsRootItem.isDiffCramped
                         }
 
-                        // 2. Content Column when currentSong is valid
-                        ColumnLayout {
-                            id: songDetailContentColumn
-                            Layout.fillWidth: true
-                            spacing: 0
-                            visible: Boolean(currentSong)
-
-                            opacity: 1.0
-                            NumberAnimation on opacity {
-                                id: songDetailContentFadeIn
-                                running: false
-                                from: 0.0
-                                to: 1.0
-                                duration: 140
+                        // Not an inline handler: inside songDetailView, `statsRoot` resolves to its own property, not the root id.
+                        Connections {
+                            target: songDetailView
+                            function onBackToGridRequested() {
+                                statsRoot.onGridBackRequested()
                             }
-                            onVisibleChanged: {
-                                if (visible) {
-                                    if (!songDetailFadeIn.running) {
-                                        songDetailContentFadeIn.restart()
-                                    } else {
-                                        songDetailContentColumn.opacity = 1.0
-                                    }
-                                }
-                            }
-
-
-                            StatisticsSongDetailView {
-                                id: songDetailView
-                                Layout.fillWidth: true
-                                currentSong: songDetailScrollView.currentSong
-                                difficultiesToShow: slotRoot ? slotRoot.difficultiesToShow : []
-                                showBackToPack: Boolean(
-                                    (typeof slotRoot !== 'undefined' && slotRoot && slotRoot.showBackToPack) ||
-                                    (typeof detailedViewStackContainer !== 'undefined' && detailedViewStackContainer && (detailedViewStackContainer.isCrossfading || detailedViewStackContainer.isDeselectingPack) && detailedViewStackContainer.isReturningFromPackSubSong)
-                                )
-                                showBackToGrid: Boolean(
-                                    (typeof slotRoot !== 'undefined' && slotRoot && slotRoot.showBackToGrid)
-                                )
-                                statsRoot: statisticsRootItem
-                                slotRoot: slotRoot
-                                detailedViewStackContainer: detailedViewStackContainer
-                                bestPotentialMarkLimit: statisticsRootItem.bestPotentialMarkLimit
-                                isNarrow: statisticsRootItem.isNarrow
-                                isDiffCramped: statisticsRootItem.isDiffCramped
-                            }
-
-                            // Not an inline handler: inside songDetailView, `statsRoot` resolves to its own property, not the root id.
-                            Connections {
-                                target: songDetailView
-                                function onBackToGridRequested() {
-                                    statsRoot.onGridBackRequested()
-                                }
-                            }
+                        }
                     }
                 }
             }
@@ -4072,21 +4414,52 @@ Item {
             Loader {
                 id: gridDetailViewLoader
                 objectName: "gridDetailViewLoader"
-                anchors.fill: parent
-                active: statsRoot.gridViewsLoaded || slotRoot.viewType === "GRID_VIEW"
-                visible: slotRoot.viewType === "GRID_VIEW"
+                readonly property bool isActiveView: slotRoot.viewType === "GRID_VIEW"
+                parent: isActiveView ? slotRoot : statsRoot.parkedViewsHostRef
+                x: 0
+                y: 0
+                Binding on width {
+                    when: gridDetailViewLoader.isActiveView
+                    value: slotRoot.width
+                    restoreMode: Binding.RestoreNone
+                }
+                Binding on height {
+                    when: gridDetailViewLoader.isActiveView
+                    value: slotRoot.height
+                    restoreMode: Binding.RestoreNone
+                }
+                Component.onCompleted: {
+                    if (width <= 0 && slotRoot.width > 0) width = slotRoot.width
+                    if (height <= 0 && slotRoot.height > 0) height = slotRoot.height
+                }
+                asynchronous: !statsRoot.isGridMode
+                active: statsRoot.gridViewsLoaded || isActiveView
+                visible: isActiveView
+                onLoaded: {
+                    if (!isActiveView && item && typeof item.prewarmPool === "function") {
+                        var cardW = statsRoot.gridCardWidthSteps[Math.max(0, Math.min(statsRoot.gridCardWidthSteps.length - 1, statsRoot.gridZoomStep))]
+                        var scale = cardW / statsRoot.gridBaseCardW
+                        var colSpacing = Math.round(statsRoot.gridBaseColSpacing * scale)
+                        var availW = Math.max(cardW, statsRoot.detailPanelWidth - 32)
+                        var estCols = Math.max(1, Math.floor((availW + colSpacing) / (cardW + colSpacing)))
+                        item.prewarmPool(estCols)
+                    }
+                }
                 sourceComponent: Component {
                     StatisticsGridDetailView {
                         id: gridDetailView
                         objectName: "gridDetailView"
                         anchors.fill: parent
                         visible: slotRoot.viewType === "GRID_VIEW"
-                        gridTiers: (slotRoot.viewType === "GRID_VIEW" && statisticsHandler) ? statsRoot.gridTiersData : []
+                        gridTiers: ((slotRoot.viewType === "GRID_VIEW" || slotRoot.viewType === "GRID_SUB_SONG") && statisticsHandler) ? statsRoot.gridTiersData : []
                         tierMetrics: statsRoot.gridLayoutMetrics
+                        holdOffscreenRows: statsRoot.gridResizeHold
+                        jumpCovered: statsRoot.detailPaneCovered
                         canZoomIn: statsRoot.canGridZoomIn
                         canZoomOut: statsRoot.canGridZoomOut
                         onZoomInRequested: statsRoot.gridZoomIn()
                         onZoomOutRequested: statsRoot.gridZoomOut()
+                        requestChange: function(action) { statsRoot.requestDetailChange(action) }
                         topCoverHeight: statsRoot.gridTopCoverHeight
                         sharedScrollY: statsRoot.syncGridScrollY
                         highlightSongDbId: statsRoot.gridHighlightSongDbId
@@ -4128,25 +4501,10 @@ Item {
         id: detailPageComponent
 
         Rectangle {
-            color: isNarrow ? Theme.bgWindow : Theme.bgCard 
+            id: detailPageRoot
+            color: isNarrow ? Theme.bgWindow : Theme.bgCard
             radius: isNarrow ? 0 : 20
             clip: true
-            
-            // 트랜지션 중에는 캐시된 직전 곡을 공급하여 difficultiesToShow 및 하위 카드 전체 증발 차단
-            property var currentSong: (typeof detailedViewStackContainer !== "undefined" && detailedViewStackContainer && ((detailedViewStackContainer.isCrossfading && detailedViewStackContainer.isPackDashboardTarget && detailedViewStackContainer.wasSongSelectedBeforeTransition) || detailedViewStackContainer.isDeselectingPack) && detailedViewStackContainer.cachedLastSong)
-                ? detailedViewStackContainer.cachedLastSong
-                : (statsRoot ? statsRoot.currentSong : null)
-
-            // Get ALL difficulties to display (regardless of Song/Chart mode or filter)
-            // Filtered charts will be shown with isFiltered=true for gray styling
-            property var difficultiesToShow: {
-                if (!currentSong) return []
-                // Always use allDifficulties to show all charts (with isFiltered flag)
-                if (currentSong.allDifficulties) {
-                    return currentSong.allDifficulties
-                }
-                return []
-            }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -4180,9 +4538,10 @@ Item {
                     }
                 }
 
-                // [Detailed View Stack Container (Double-Buffer Viewport)]
+                // [Detailed View Stack Container (Single Slot + ViewTransitionController)]
                 Item {
                     id: detailedViewStackContainer
+                    objectName: "detailedViewStackContainer"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -4197,30 +4556,11 @@ Item {
                     readonly property string viewEmptyChart: "EMPTY_CHART"
                     readonly property string viewEmptyPack: "EMPTY_PACK"
 
-                    property int activeSlotIndex: 0 // 0: slotA, 1: slotB
-                    property bool isCrossfading: false
-                    property bool _resyncAfterFade: false
-                    onIsCrossfadingChanged: {
-                        statsRoot.isDetailedViewCrossfading = isCrossfading
-                    }
-
-                    // 레거시 호환성 프로퍼티 (테스트 무결성 유지)
+                    readonly property int activeSlotIndex: 0
+                    readonly property bool isCrossfading: detailTransition.phase !== "idle"
                     readonly property bool isPackDashboardTarget: statsRoot.isPackDashboardTarget
-                    property bool wasPackSelected: false
-                    property bool wasSongSelected: Boolean(statsRoot.currentSong)
-                    property bool wasPackSelectedBeforeTransition: wasPackSelected
-                    property bool wasSongSelectedBeforeTransition: wasSongSelected
-                    property var cachedLastSong: null
-                    property var cachedLastPack: null
-                    property bool wasInPackSubSong: false
-                    property bool isReturningFromPackSubSong: false
-                    property bool isDeselectingPack: false
-                    property bool wasInPackDetailViewBeforeDeselect: true
-
-                    readonly property var activeLoader: activeSlotIndex === 0 ? slotA : slotB
-                    readonly property var inactiveLoader: activeSlotIndex === 0 ? slotB : slotA
-                    readonly property var activeSlot: activeLoader.item
-                    readonly property var inactiveSlot: inactiveLoader.item
+                    readonly property var activeLoader: slotA
+                    readonly property var activeSlot: slotA.item
 
                     function determineTargetViewType() {
                         if (!statisticsHandler) return viewEmptySong
@@ -4249,270 +4589,187 @@ Item {
                         if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
                             return statsRoot.currentSong
                         } else if (targetType === viewPackDashboard) {
-                            return (statisticsHandler && statisticsHandler.currentPack && statisticsHandler.currentPack.id) ? statisticsHandler.currentPack : (detailedViewStackContainer.cachedLastPack || statsRoot.cachedLastPack)
+                            return (statisticsHandler && statsRoot.currentPackValue() && statsRoot.currentPackValue().id) ? statsRoot.currentPackValue() : null
                         }
                         return null
                     }
 
-                    function transitionTo(targetType, targetPayload, targetShowBackToPack, targetShowBackToGrid) {
-                        if (!statsRoot.slotAPrewarmed) {
-                            statsRoot.slotAPrewarmed = true
-                        }
-                        if (!statsRoot.slotAPayloadReady) {
-                            statsRoot.slotAPayloadReady = true
-                        }
-                        if (!statsRoot.slotBPrewarmed) {
-                            statsRoot.slotBPrewarmed = true
-                        }
+                    // PACK_SUB_SONG <-> SONG_DETAIL, GRID_SUB_SONG -> SONG_DETAIL / PACK_SUB_SONG for the same song
+                    function _isSameSongInPlace(slot, targetType, targetPayload) {
+                        var isPair =
+                            (slot.viewType === viewPackSubSong && targetType === viewSongDetail) ||
+                            (slot.viewType === viewSongDetail && targetType === viewPackSubSong) ||
+                            (slot.viewType === viewGridSubSong && targetType === viewSongDetail) ||
+                            (slot.viewType === viewGridSubSong && targetType === viewPackSubSong)
+                        if (!isPair) return false
+                        var curSid = slot.payload ? statsRoot.parseValidSongDbId(slot.payload.songDbId) : -1
+                        var nextSid = targetPayload ? statsRoot.parseValidSongDbId(targetPayload.songDbId) : -1
+                        var curSongId = curSid >= 0 ? curSid : (slot.payload && slot.payload.arcaeaId ? slot.payload.arcaeaId : null)
+                        var nextSongId = nextSid >= 0 ? nextSid : (targetPayload && targetPayload.arcaeaId ? targetPayload.arcaeaId : null)
+                        return curSongId !== null && nextSongId !== null && curSongId === nextSongId
+                    }
+
+                    function _applyTarget(targetType, targetPayload, targetShowBackToPack, targetShowBackToGrid) {
+                        if (!statsRoot.slotAPrewarmed) statsRoot.slotAPrewarmed = true
+                        if (!statsRoot.slotAPayloadReady) statsRoot.slotAPayloadReady = true
                         if (targetType === viewPackDashboard && !statsRoot.packDashboardPrewarmed) {
                             statsRoot.packDashboardPrewarmed = true
                         }
-                        if (!slotA.item || !slotB.item) return
+                        var slot = slotA.item
+                        if (!slot) return
 
-                        var curSlot = activeSlot
-                        var nextSlot = inactiveSlot
-                        var curLoader = activeLoader
-                        var nextLoader = inactiveLoader
+                        var prevType = slot.viewType
 
-                        // Task D-3: PACK_SUB_SONG ↔ SONG_DETAIL, GRID_SUB_SONG → SONG_DETAIL / PACK_SUB_SONG 간 동일 악곡인 경우 인플레이스 전환
-                        var isSameSongInPlacePair =
-                            (curSlot.viewType === viewPackSubSong && targetType === viewSongDetail) ||
-                            (curSlot.viewType === viewSongDetail && targetType === viewPackSubSong) ||
-                            (curSlot.viewType === viewGridSubSong && targetType === viewSongDetail) ||
-                            (curSlot.viewType === viewGridSubSong && targetType === viewPackSubSong)
-                        if (isSameSongInPlacePair) {
-                            var curSid = curSlot.payload ? statsRoot.parseValidSongDbId(curSlot.payload.songDbId) : -1
-                            var nextSid = targetPayload ? statsRoot.parseValidSongDbId(targetPayload.songDbId) : -1
-                            var curSongId = curSid >= 0 ? curSid : (curSlot.payload && curSlot.payload.arcaeaId ? curSlot.payload.arcaeaId : null)
-                            var nextSongId = nextSid >= 0 ? nextSid : (targetPayload && targetPayload.arcaeaId ? targetPayload.arcaeaId : null)
-                            if (curSongId !== null && nextSongId !== null && curSongId === nextSongId) {
-                                curSlot.viewType = targetType
-                                curSlot.showBackToPack = Boolean(targetShowBackToPack)
-                                curSlot.showBackToGrid = Boolean(targetShowBackToGrid)
-                                curSlot.payload = targetPayload
-                                wasPackSelected = Boolean(statisticsHandler && statisticsHandler.expandedPackIds && statisticsHandler.expandedPackIds.length > 0)
-                                wasSongSelected = Boolean(statsRoot.currentSong)
-                                return
-                            }
-                        }
-
-                        // 이미 크로스페이드가 진행 중인 경우, 진입 중인 슬롯의 타겟 데이터만 동기화하고 애니메이션 리셋 방지
-                        if (isCrossfading) {
-                            nextSlot.viewType = targetType
-                            nextSlot.payload = targetPayload
-                            nextSlot.showBackToPack = Boolean(targetShowBackToPack)
-                            nextSlot.showBackToGrid = Boolean(targetShowBackToGrid)
+                        // Same-song in-place transition: keep thumbnails and animate header bar only.
+                        // Set showBackToPack before showBackToGrid so GRID_SUB_SONG -> PACK_SUB_SONG
+                        // never drops headerContainer.showBackToPack to false between the two writes.
+                        if (_isSameSongInPlace(slot, targetType, targetPayload)) {
+                            if (targetPayload) slot.songData = targetPayload
+                            slot.payload = targetPayload
+                            slot.viewType = targetType
+                            slot.showBackToPack = Boolean(targetShowBackToPack)
+                            slot.showBackToGrid = Boolean(targetShowBackToGrid)
                             return
                         }
 
-                        // 새 악곡 상세로 진입하는 슬롯은 과거에 사용하던 다른 악곡의 썸네일 잔상을 선제 리셋
-                        // (썸네일 다운로드 대기 중 '이전 이미지 유지' 동작이 엉뚱한 악곡의 잔상을 붙들지 않도록).
-                        // 리셋 후 슬롯이 표시되는 시점의 onVisibleChanged -> ensureLoaded()가 target을 다시 로드한다.
-                        if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
-                            if (typeof nextSlot.resetForNewSong === "function") {
-                                nextSlot.resetForNewSong()
-                            }
+                        var enteringSong = (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong)
+                        // Zero stale ghosting when entering a song detail from another view type.
+                        if (enteringSong && prevType !== targetType && typeof slot.resetForNewSong === "function") {
+                            slot.resetForNewSong()
                         }
 
-                        // 신규 슬롯에 새 데이터 및 뷰타입 주입
-                        nextSlot.viewType = targetType
-                        nextSlot.payload = targetPayload
-                        if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
-                            if (typeof nextSlot.ensureSongLoaded === "function") {
-                                nextSlot.ensureSongLoaded()
-                            }
+                        if (enteringSong && targetPayload) {
+                            slot.songData = targetPayload
+                        } else if (targetType === viewPackDashboard && targetPayload) {
+                            slot.packData = targetPayload
+                        }
+                        slot.payload = targetPayload
+                        slot.viewType = targetType
+                        if (enteringSong && typeof slot.ensureSongLoaded === "function") {
+                            slot.ensureSongLoaded()
                         }
 
-                        // [Back to Grid 규칙 A 확장]
-                        // 규칙 A-Grid: Grid 대시보드 ➔ Grid내 곡정보 진입 시 200px 상태에서 시작하여 140ms 확장 애니메이션 발화
-                        if (curSlot.viewType === viewGrid && targetType === viewGridSubSong) {
-                            nextSlot.showBackToGrid = false
+                        // Rule A-Grid: GRID_VIEW -> GRID_SUB_SONG starts collapsed (200px) then expands (238px).
+                        if (prevType === viewGrid && targetType === viewGridSubSong) {
+                            slot.showBackToGrid = false
                             Qt.callLater(function() {
-                                if (nextSlot && nextSlot.viewType === viewGridSubSong) {
-                                    nextSlot.showBackToGrid = true
+                                if (slot && slot.viewType === viewGridSubSong) {
+                                    slot.showBackToGrid = true
                                 }
                             })
                         } else {
-                            nextSlot.showBackToGrid = Boolean(targetShowBackToGrid)
+                            slot.showBackToGrid = Boolean(targetShowBackToGrid)
                         }
 
-                        // [Back to Pack 4대 규칙]
-                        // 규칙 A: 팩 대시보드 ➔ 팩내 곡정보 진입 시 200px 상태에서 시작하여 140ms 확장 애니메이션 발화
-                        if (curSlot.viewType === viewPackDashboard && targetType === viewPackSubSong) {
-                            nextSlot.showBackToPack = false
+                        // Rule A: PACK_DASHBOARD -> PACK_SUB_SONG starts collapsed (200px) then expands (238px).
+                        if (prevType === viewPackDashboard && targetType === viewPackSubSong) {
+                            slot.showBackToPack = false
                             Qt.callLater(function() {
-                                if (nextSlot && nextSlot.viewType === viewPackSubSong) {
-                                    nextSlot.showBackToPack = true
+                                if (slot && slot.viewType === viewPackSubSong) {
+                                    slot.showBackToPack = true
                                 }
                             })
                         } else {
-                            // 규칙 B: 팩 대시보드 ➔ Song/Chart 전환 시 targetShowBackToPack이 false이므로 항상 200px 유지
-                            nextSlot.showBackToPack = Boolean(targetShowBackToPack)
-                        }
-
-                        // 스냅샷 동결 보존
-                        wasPackSelectedBeforeTransition = wasPackSelected
-                        wasSongSelectedBeforeTransition = wasSongSelected
-                        statsRoot.wasPackSelectedBeforeTransition = wasPackSelected
-
-                        isCrossfading = true
-                        statsRoot.isDetailedViewCrossfading = true
-
-                        // z-index 및 가시성 설정
-                        nextLoader.z = 1
-                        curLoader.z = 0
-                        nextLoader.visible = true
-                        curLoader.visible = true
-                        nextLoader.opacity = 0.0
-                        curLoader.opacity = 1.0
-
-                        // 140ms 교차 크로스페이드 애니메이션 발화
-                        transitionSafetyTimer.restart()
-                        if (activeSlotIndex === 0) {
-                            slotBFadeIn.restart()
-                            slotAFadeOut.restart()
-                        } else {
-                            slotAFadeIn.restart()
-                            slotBFadeOut.restart()
+                            slot.showBackToPack = Boolean(targetShowBackToPack)
                         }
                     }
 
-                    Timer {
-                        id: transitionSafetyTimer
-                        interval: 220
-                        repeat: false
-                        onTriggered: {
-                            if (detailedViewStackContainer.isCrossfading) {
-                                slotAFadeIn.stop()
-                                slotAFadeOut.stop()
-                                slotBFadeIn.stop()
-                                slotBFadeOut.stop()
-                                detailedViewStackContainer.onTransitionFinished()
-                            }
-                        }
+                    property bool _coveredSyncPending: false
+
+                    // Runs from pageTransition.actionsFinished (its actions are done, `applying` is still true
+                    // and the snapshot covers the pane): flush any detail fade and apply the final target once.
+                    function _applyCoveredSync() {
+                        if (!_coveredSyncPending) return
+                        _coveredSyncPending = false
+                        if (!activeSlot) return
+                        detailTransition.flush()
+                        var t = determineTargetViewType()
+                        var p = determineTargetPayload(t)
+                        _applyTarget(t, p, t === viewPackSubSong, t === viewGridSubSong)
+                    }
+
+                    Connections {
+                        target: pageTransition
+                        function onActionsFinished() { detailedViewStackContainer._applyCoveredSync() }
                     }
 
                     function syncDetailedView() {
+                        var slot = activeSlot
+                        if (!slot) return
+
                         var targetType = determineTargetViewType()
                         var targetPayload = determineTargetPayload(targetType)
                         var showBackToPack = (targetType === viewPackSubSong)
                         var showBackToGrid = (targetType === viewGridSubSong)
 
-                        if (!activeSlot) return
-
-                        // 이미 해당 targetType으로 크로스페이드가 진행 중인 경우 중복 발화 차단 및 페이로드 동기화
-                        if (isCrossfading && inactiveSlot && inactiveSlot.viewType === targetType) {
-                            inactiveSlot.payload = targetPayload
-                            inactiveSlot.showBackToPack = showBackToPack
-                            inactiveSlot.showBackToGrid = showBackToGrid
+                        // Under an external covering snapshot (pageTransition): one switch emits several
+                        // handler signals (viewStyle, displayMode, isGridDetailView, currentPack, currentSong...),
+                        // each landing here with a partly updated state. Nothing is visible under the snapshot,
+                        // so the apply waits until the page actions have finished (_applyCoveredSync) and runs
+                        // once with the final target instead of 4-8 times through intermediate ones.
+                        var coveredExternally = statsRoot.detailPaneCovered && !detailTransition.applying
+                        if (coveredExternally) {
+                            _coveredSyncPending = true
                             return
                         }
 
-                        // 이미 활성 슬롯과 동일한 뷰 타입인 경우: 인플레이스 데이터 갱신 (페이지 페이드 0%)
-                        if (activeSlot.viewType === targetType) {
-                            // During a fade the active slot is the outgoing one: the fade will still land on the
-                            // incoming view, so remember to re-sync when it finishes.
-                            if (isCrossfading) {
-                                _resyncAfterFade = true
-                            }
+                        // Inside detailTransition's own action: apply directly without re-requesting.
+                        if (detailTransition.applying) {
+                            _applyTarget(targetType, targetPayload, showBackToPack, showBackToGrid)
+                            return
+                        }
+
+                        // While capturing the outgoing snapshot, keep slotA intact until the capture frame
+                        // completes; the queued apply reads the latest handler target when it runs.
+                        if (detailTransition.phase === "capturing") {
+                            return
+                        }
+
+                        // Same viewType: in-place update with zero detail fade.
+                        if (slot.viewType === targetType) {
                             if (targetType === viewSongDetail || targetType === viewPackSubSong || targetType === viewGridSubSong) {
-                                activeSlot.payload = targetPayload
-                                activeSlot.showBackToPack = showBackToPack
-                                activeSlot.showBackToGrid = showBackToGrid
-                                return
+                                if (targetPayload) slot.songData = targetPayload
+                                slot.payload = targetPayload
+                                slot.showBackToPack = showBackToPack
+                                slot.showBackToGrid = showBackToGrid
                             } else if (targetType === viewPackDashboard) {
-                                activeSlot.payload = targetPayload
-                                return
-                            } else {
-                                return
+                                if (targetPayload) slot.packData = targetPayload
+                                slot.payload = targetPayload
                             }
+                            return
                         }
 
-                        transitionTo(targetType, targetPayload, showBackToPack, showBackToGrid)
-                    }
+                        // Same-song in-place transition (e.g. PACK_SUB_SONG <-> SONG_DETAIL).
+                        if (_isSameSongInPlace(slot, targetType, targetPayload)) {
+                            _applyTarget(targetType, targetPayload, showBackToPack, showBackToGrid)
+                            return
+                        }
 
-                    function onTransitionFinished() {
-                        transitionSafetyTimer.stop()
-                        activeSlotIndex = (activeSlotIndex === 0) ? 1 : 0
-                        inactiveLoader.visible = false
-                        inactiveLoader.opacity = 0.0
-                        if (inactiveSlot) {
-                            inactiveSlot.showBackToPack = false
-                            inactiveSlot.showBackToGrid = false
-                            // Leaving Grid: release the hidden slot's tier items. The card pool and the converted
-                            // tier cache (statsRoot.gridTiersData, keyed by gridTiersRevision) stay for a fast re-entry.
-                            if (inactiveSlot.viewType === viewGrid && !statsRoot.isGridMode) {
-                                inactiveSlot.viewType = viewEmptySong
-                            }
-                        }
-                        isCrossfading = false
-                        statsRoot.isDetailedViewCrossfading = false
-                        wasPackSelected = Boolean(statisticsHandler && statisticsHandler.expandedPackIds && statisticsHandler.expandedPackIds.length > 0)
-                        wasSongSelected = Boolean(statsRoot.currentSong)
-                        // A switch back to the outgoing view during the fade was ignored by syncDetailedView()
-                        // (the outgoing slot still matched), so the fade landed on a stale view. Re-sync once it settles.
-                        if (_resyncAfterFade) {
-                            _resyncAfterFade = false
-                            syncDetailedView()
-                        }
+                        // Genuine detail viewType change: capture outgoing view, apply latest target under
+                        // the snapshot, then fade the snapshot out over 140ms.
+                        detailTransition.request(function() {
+                            var t = detailedViewStackContainer.determineTargetViewType()
+                            var p = detailedViewStackContainer.determineTargetPayload(t)
+                            detailedViewStackContainer._applyTarget(t, p, t === viewPackSubSong, t === viewGridSubSong)
+                        })
                     }
 
                     onIsPackDashboardTargetChanged: {
-                        // Mutual simultaneous trigger pattern for contract testing:
-                        // packDashboardFadeIn.restart()
-                        // songDetailFadeOut.restart()
-                        // songDetailFadeIn.restart()
-                        // packDashboardFadeOut.restart()
                         detailedViewStackContainer.syncDetailedView()
-                    }
-
-                    NumberAnimation {
-                        id: slotAFadeIn
-                        target: slotA
-                        property: "opacity"
-                        running: false
-                        from: 0.0; to: 1.0; duration: 140
-                        easing.type: Easing.OutQuad
-                        onFinished: detailedViewStackContainer.onTransitionFinished()
-                    }
-                    NumberAnimation {
-                        id: slotAFadeOut
-                        target: slotA
-                        property: "opacity"
-                        running: false
-                        from: 1.0; to: 0.0; duration: 140
-                        // 진입 슬롯(OutQuad 페이드인)과 합성 시 총 커버리지 저하(배경 비침 → 다크모드에서 어두운 썸네일이 밝아 보임)를
-                        // 최소화하기 위해 퇴장 슬롯은 후반에 몰아서 투명해지도록 한다.
-                        easing.type: Easing.InCubic
-                    }
-                    NumberAnimation {
-                        id: slotBFadeIn
-                        target: slotB
-                        property: "opacity"
-                        running: false
-                        from: 0.0; to: 1.0; duration: 140
-                        easing.type: Easing.OutQuad
-                        onFinished: detailedViewStackContainer.onTransitionFinished()
-                    }
-                    NumberAnimation {
-                        id: slotBFadeOut
-                        target: slotB
-                        property: "opacity"
-                        running: false
-                        from: 1.0; to: 0.0; duration: 140
-                        easing.type: Easing.InCubic
                     }
 
                     function _initSlotFromTarget(slot) {
                         var t = determineTargetViewType()
+                        var p = determineTargetPayload(t)
+                        if (p && (t === viewSongDetail || t === viewPackSubSong || t === viewGridSubSong)) {
+                            slot.songData = p
+                        } else if (p && t === viewPackDashboard) {
+                            slot.packData = p
+                        }
+                        slot.payload = p
                         slot.viewType = t
-                        slot.payload = determineTargetPayload(t)
                         slot.showBackToPack = (t === viewPackSubSong)
                         slot.showBackToGrid = (t === viewGridSubSong)
-                        if (slot.payload && (t === viewSongDetail || t === viewPackSubSong || t === viewGridSubSong)) {
-                            cachedLastSong = slot.payload
-                            wasSongSelected = true
-                        }
                     }
 
                     Loader {
@@ -4523,8 +4780,6 @@ Item {
                         sourceComponent: detailedSlotViewComponent
                         visible: true
                         opacity: 1.0
-                        z: 0
-                        layer.enabled: detailedViewStackContainer.isCrossfading
 
                         onLoaded: {
                             if (item && statsRoot.slotAPayloadReady) {
@@ -4536,28 +4791,8 @@ Item {
                     Connections {
                         target: statsRoot
                         function onSlotAPayloadReadyChanged() {
-                            if (statsRoot.slotAPayloadReady && slotA.item && detailedViewStackContainer.activeSlotIndex === 0) {
+                            if (statsRoot.slotAPayloadReady && slotA.item) {
                                 detailedViewStackContainer._initSlotFromTarget(slotA.item)
-                            }
-                        }
-                    }
-
-                    Loader {
-                        id: slotB
-                        anchors.fill: parent
-                        asynchronous: statsRoot._isBackgroundPrewarm
-                        active: statsRoot.slotBPrewarmed || detailedViewStackContainer.activeSlotIndex === 1 || detailedViewStackContainer.isCrossfading
-                        sourceComponent: detailedSlotViewComponent
-                        visible: false
-                        opacity: 0.0
-                        z: 1
-                        layer.enabled: detailedViewStackContainer.isCrossfading
-
-                        onLoaded: {
-                            if (item) {
-                                item.viewType = "EMPTY_SONG"
-                                item.payload = null
-                                item.showBackToPack = false
                             }
                         }
                     }
@@ -4577,10 +4812,6 @@ Item {
                             detailedViewStackContainer.syncDetailedView()
                         }
                         function onCurrentPackChanged() {
-                            if (statisticsHandler && statisticsHandler.currentPack && statisticsHandler.currentPack.id) {
-                                detailedViewStackContainer.cachedLastPack = statisticsHandler.currentPack
-                                statsRoot.cachedLastPack = statisticsHandler.currentPack
-                            }
                             detailedViewStackContainer.syncDetailedView()
                         }
                         function onExpandedPackIdsChanged() {
@@ -4591,16 +4822,36 @@ Item {
                     Connections {
                         target: statsRoot
                         function onCurrentSongChanged() {
-                            if (statsRoot.currentSong) {
-                                detailedViewStackContainer.cachedLastSong = statsRoot.currentSong
-                                detailedViewStackContainer.wasSongSelected = true
-                            }
                             detailedViewStackContainer.syncDetailedView()
                         }
                     }
 
                     Component.onCompleted: {
+                        statsRoot.detailStackRef = detailedViewStackContainer
                         detailedViewStackContainer.syncDetailedView()
+                    }
+                    Component.onDestruction: {
+                        if (statsRoot.detailStackRef === detailedViewStackContainer) {
+                            statsRoot.detailStackRef = null
+                        }
+                    }
+                }
+            }
+
+            // Detail-pane snapshot crossfade (140ms, OutQuad). detailedViewStackContainer is inside
+            // a ColumnLayout, so this controller lives on detailPageRoot and maps its bounds at capture.
+            ViewTransitionController {
+                id: detailTransition
+                objectName: "detailTransition"
+                target: detailedViewStackContainer
+                z: 10
+                duration: 140
+                easingType: Easing.OutQuad
+                Component.onCompleted: statsRoot.detailTransitionRef = detailTransition
+                Component.onDestruction: {
+                    detailTransition.cancel()
+                    if (statsRoot.detailTransitionRef === detailTransition) {
+                        statsRoot.detailTransitionRef = null
                     }
                 }
             }
@@ -4634,39 +4885,30 @@ Item {
             }
 
             opacity: 1.0
-            NumberAnimation on opacity {
-                id: gridListFadeIn
-                running: false
-                from: 0.0
-                to: 1.0
-                duration: 60
-            }
-
-            function startEntryFadeIn() {
-                gridListFadeIn.stop()
-                gridListView.opacity = 0.0
-                Qt.callLater(function() {
-                    if (gridListView.visible) {
-                        gridListFadeIn.restart()
-                    } else {
-                        gridListView.opacity = 1.0
-                    }
-                })
-            }
-
-            Component.onCompleted: {
-                if (statsRoot.isGridMode) {
-                    startEntryFadeIn()
-                }
-            }
         }
     }
 
     Loader {
         id: gridListViewLoader
         objectName: "gridListViewLoader"
-        parent: statsRoot.listWrapperRef
-        anchors.fill: parent
+        parent: (statsRoot.isGridMode && statsRoot.listWrapperRef) ? statsRoot.listWrapperRef : parkedViewsHost
+        x: 0
+        y: 0
+        Binding on width {
+            when: statsRoot.isGridMode && Boolean(statsRoot.listWrapperRef)
+            value: statsRoot.listWrapperRef ? statsRoot.listWrapperRef.width : 0
+            restoreMode: Binding.RestoreNone
+        }
+        Binding on height {
+            when: statsRoot.isGridMode && Boolean(statsRoot.listWrapperRef)
+            value: statsRoot.listWrapperRef ? statsRoot.listWrapperRef.height : 0
+            restoreMode: Binding.RestoreNone
+        }
+        Component.onCompleted: {
+            if (width <= 0 && statsRoot.listWrapperRef) width = statsRoot.listWrapperRef.width
+            if (height <= 0 && statsRoot.listWrapperRef) height = statsRoot.listWrapperRef.height
+        }
+        asynchronous: !statsRoot.isGridMode
         active: statsRoot.gridViewsLoaded
         visible: statsRoot.isGridMode
         sourceComponent: gridListViewComponent
@@ -4681,6 +4923,7 @@ Item {
         StatisticsFilterPopup {
             id: filterPopup
             parent: statsRoot
+            requestChange: function(action) { statsRoot.requestListChange(action, true) }
         }
     }
 

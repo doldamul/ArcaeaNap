@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from utils.configuration import config, get_cache_dir
 from utils.disrupt import block_pointer_events, restore_pointer_events
 from utils.song_db_builder import relink_songs_db
@@ -11,7 +13,11 @@ import base64
 import threading
 import sys
 from datetime import datetime, timezone
-from playwright.sync_api import sync_playwright, Page, Browser, BrowserContext, TimeoutError as PlaywrightTimeout
+from typing import TYPE_CHECKING
+# playwright (~0.13 s, many files on a cold start) is imported when a browser session starts, not when
+# AnalysisHandler builds the analyzer at app start.
+if TYPE_CHECKING:
+    from playwright.sync_api import Page, Browser, BrowserContext
 from utils.browser_utils import (
     apply_browser_window_theme,
     get_browser,
@@ -235,6 +241,8 @@ class ArcaeaOnline:
         dark_mode = self._get_requested_dark_mode()
         self._browser_pid = None
         try:
+            from playwright.sync_api import sync_playwright
+
             self.playwright = sync_playwright().start()
             self.browser = get_browser(
                 self.playwright,
@@ -818,6 +826,8 @@ class ArcaeaOnline:
 
                 # 2) 저지연 깨우기: 다음 콘솔 이벤트 또는 짧은 타임아웃까지 펌핑
                 pump_ms = max(1, min(POLL_MS, remaining_ms))
+                from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
                 try:
                     with self.page.expect_console_message(timeout=pump_ms):
                         pass

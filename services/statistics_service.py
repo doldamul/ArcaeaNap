@@ -8,7 +8,7 @@ import math
 import os
 import re
 import sqlite3
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
@@ -32,6 +32,9 @@ from services.pack_service import PackService
 from PyQt6.QtCore import QCoreApplication
 
 from utils.app_language import fill_args
+
+_FULL_ITEMS_LRU_SIZE = 6
+
 
 def _month_abbr(month: int) -> str:
     """Translated month abbreviation (lupdate needs literal source texts, hence the explicit calls)."""
@@ -104,6 +107,9 @@ class StatisticsService:
         # 중간 결과 캐시
         self._full_items_cache = None
         self._full_items_cache_key = None
+        # Recent full builds by key: list/grid and mode switches alternate between song and chart
+        # items, which a single slot rebuilt on every switch. Cleared with the other caches.
+        self._full_items_lru: OrderedDict = OrderedDict()
         self._filtered_items_cache = None
         self._filtered_cache_key = None
         self._pack_items_cache = None
@@ -624,6 +630,7 @@ class StatisticsService:
         """중간 결과 캐시를 모두 무효화한다."""
         self._full_items_cache = None
         self._full_items_cache_key = None
+        self._full_items_lru.clear()
         self._filtered_items_cache = None
         self._filtered_cache_key = None
         self._pack_items_cache = None
@@ -1028,10 +1035,17 @@ class StatisticsService:
         if self._full_items_cache_key == cache_key and self._full_items_cache is not None:
             return self._full_items_cache
 
-        if display_mode == "chart":
-            items = self._build_all_chart_items(excluded_packs, classification_mode)
+        items = self._full_items_lru.get(cache_key)
+        if items is not None:
+            self._full_items_lru.move_to_end(cache_key)
         else:
-            items = self._build_all_song_items(filters, excluded_packs, classification_mode)
+            if display_mode == "chart":
+                items = self._build_all_chart_items(excluded_packs, classification_mode)
+            else:
+                items = self._build_all_song_items(filters, excluded_packs, classification_mode)
+            self._full_items_lru[cache_key] = items
+            while len(self._full_items_lru) > _FULL_ITEMS_LRU_SIZE:
+                self._full_items_lru.popitem(last=False)
 
         self._full_items_cache = items
         self._full_items_cache_key = cache_key

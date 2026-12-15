@@ -1,6 +1,7 @@
 """Statistics Grid Mode state, tier building, drill-down, and in-place favorite manager."""
 from typing import Any
 from utils.configuration import config
+from utils.qml_json import to_qml_json
 from services.grid_service import (
     GRID_SORT_MODES,
     PACK_INNER_SORTS,
@@ -118,6 +119,10 @@ class StatisticsGridManager:
             self.rebuild_grid_tiers()
         return self.grid_tiers
 
+    def get_grid_tiers_json(self) -> str:
+        """Grid tiers as JSON for QML (see utils.qml_json); the grid views read every tier from many bindings."""
+        return to_qml_json(self.get_grid_tiers_for_qml(), "gridTiers")
+
     def get_bar_mode(self) -> str:
         try:
             mode = str(config["statistics"]["grid_bar_mode"] or "clear").strip().lower()
@@ -215,8 +220,13 @@ class StatisticsGridManager:
             pass
 
     def set_inner_sort_ascending(self, ascending: bool):
+        # The stored direction is read only while the stored mode is allowed for the group sort; otherwise
+        # the default mode is in use and the direction would be ignored. Store the mode in use with it.
+        mode_key, asc_key = self._inner_keys()
+        inner_mode, _ = self.get_inner_sort_settings()
         try:
-            config["statistics"][self._inner_keys()[1]] = "true" if ascending else "false"
+            config["statistics"][mode_key] = inner_mode
+            config["statistics"][asc_key] = "true" if ascending else "false"
         except Exception:
             pass
 
@@ -507,3 +517,4 @@ class StatisticsGridManager:
         if updated:
             self.grid_tiers_revision += 1
         return updated
+

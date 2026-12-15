@@ -1,4 +1,5 @@
 import QtQuick
+import QtQml.Models
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Basic
@@ -14,6 +15,8 @@ Item {
     property bool canZoomOut: false
     signal zoomInRequested()
     signal zoomOutRequested()
+    // Set by statistics_ui.qml: runs in-group sort changes through detailTransition.
+    property var requestChange: null
     property real sharedScrollY: 0
     signal scrollSynced(real newY)
 
@@ -74,12 +77,44 @@ Item {
         }
     }
 
+    // Every chart of every tier in one sequence (global index g), so a pooled card can hold on to the same
+    // chart while the column count (and so its row/column) changes. tier[g] / idx[g]: tier and index of chart g
+    // inside it; start[t] / end[t]: first and last g of tier t.
+    readonly property var _flat: {
+        var tiers = gridTiers || []
+        var charts = []
+        var tier = []
+        var idx = []
+        var start = []
+        var end = []
+        for (var t = 0; t < tiers.length; ++t) {
+            var td = tiers[t]
+            var cs = (td && td.charts) ? td.charts : []
+            start.push(charts.length)
+            for (var i = 0; i < cs.length; ++i) {
+                charts.push(cs[i])
+                tier.push(t)
+                idx.push(i)
+            }
+            end.push(charts.length - 1)
+        }
+        return { charts: charts, tier: tier, idx: idx, start: start, end: end }
+    }
+
     readonly property int totalRows: rowTable.count
     readonly property real mViewportBuffer: 400
 
     // Updated imperatively so a large jump can raise _deferThumbnails before pool slots rebind.
     property int firstRow: 0
     property bool _deferThumbnails: false
+    // True while a transition snapshot covers this pane (statistics_ui.qml detailPaneCovered). A jump made under
+    // the snapshot binds its rows in the same frame instead of deferring them: the deferred batch would
+    // otherwise land in the middle of the fade (a 30-60ms frame).
+    property bool jumpCovered: false
+    // Set by the page while a resize changes the column count (statistics_ui.qml gridResizeHold).
+    // Every row in view rebinds in the same frame: splitting them across frames left the waiting rows
+    // blank (or stale on the old layout) for a frame, which shows as row flicker while resizing.
+    property bool holdOffscreenRows: false
 
     function _computeFirstRow() {
         var rt = rowTable
@@ -102,12 +137,14 @@ Item {
 
     function _updateFirstRow() {
         var next = _computeFirstRow()
-        if (next === firstRow) return
-        if (Math.abs(next - firstRow) >= 3) {
-            _deferThumbnails = true
-            thumbnailSettleTimer.restart()
+        if (next !== firstRow) {
+            if (Math.abs(next - firstRow) >= 3 && !jumpCovered) {
+                _deferThumbnails = true
+                thumbnailSettleTimer.restart()
+            }
+            firstRow = next
         }
-        firstRow = next
+        _reassign()
     }
 
     function syncViewport() {
@@ -123,21 +160,68 @@ Item {
         detailGridFlickable.handleWheel(rawDelta, isPixel)
     }
 
-    onRowTableChanged: if (visible) syncViewport()
+    onRowTableChanged: if (visible) {
+        syncViewport()
+        _reassign(true)
+    }
     onTotalRowsChanged: if (visible) _updateFirstRow()
     onHasValidMetricsChanged: {
         if (hasValidMetrics) {
             if (!_poolActive) {
                 _poolActive = true
             }
+            _syncSlots()
             if (visible) {
                 syncViewport()
             }
         }
     }
+    on_FlatChanged: {
+        // Every card holds an index into the old table. A card whose chart is still in the new table keeps it
+        // under its new index: a score display or favorite change rebuilds the tiers with the same charts, and
+        // a card handed another chart reloads its thumbnail (the whole grid flickers). The rest start over.
+        slotG = _carrySlots(_prevFlatCharts, _flat.charts)
+        _prevFlatCharts = _flat.charts
+        if (visible) _reassign(true)
+    }
+    onHoldOffscreenRowsChanged: _reassign()
+    on_DeferThumbnailsChanged: _reassign()
     onVisibleChanged: {
+        if (!visible) _lastWindowKey = ""
         if (visible) {
+            prewarmPoolTimer.stop()
+            _syncSlots()
             syncViewport()
+        }
+    }
+
+    // Staggered idle pool prewarm: grows empty pooled cards (one row's worth per tick) while parked off-screen
+    // so the very first List -> Grid click binds existing GridChartCard instances instead of creating ~40 synchronously.
+    property int _prewarmTargetSlots: 0
+    property int _prewarmStep: 1
+    function prewarmPool(targetCols) {
+        if (visible) return
+        var cols = Math.max(1, Number(targetCols || mColumns || 4))
+        if (cols > _poolCols) _poolCols = cols
+        _poolActive = true
+        var pitch = Math.max(1, mCardH + mRowSpacing)
+        var h = Math.max(400, detailGridFlickable.height > 0 ? detailGridFlickable.height : gridDetailRoot.height)
+        _prewarmTargetSlots = Math.min(10, Math.ceil((h + 2 * mViewportBuffer) / pitch) + 1) * Math.max(_poolCols, cols)
+        _prewarmStep = Math.max(_poolCols, cols)
+        if (_slotCount < _prewarmTargetSlots) {
+            prewarmPoolTimer.start()
+        }
+    }
+    Timer {
+        id: prewarmPoolTimer
+        interval: 25
+        repeat: true
+        onTriggered: {
+            if (gridDetailRoot.visible || gridDetailRoot._slotCount >= gridDetailRoot._prewarmTargetSlots) {
+                stop()
+                return
+            }
+            gridDetailRoot._setSlotCount(Math.min(gridDetailRoot._prewarmTargetSlots, gridDetailRoot._slotCount + gridDetailRoot._prewarmStep))
         }
     }
 
@@ -154,17 +238,220 @@ Item {
         onTriggered: gridDetailRoot._deferThumbnails = false
     }
 
-    // Card slots per pooled row only ever grow (high-water mark of the column count), so a column-count
-    // change during window resize rebinds existing cards instead of destroying and re-creating every card.
+    // Pool of cards, not of rows. A card holds on to one chart (slotG[card] = global chart index) until that
+    // chart leaves the window of charts around the viewport, and takes its x/y from the chart's index and the
+    // current column count. A column-count change during a window resize therefore moves the cards instead of
+    // rebinding every one of them to a different chart: only the charts that newly enter the window take a
+    // card from one that left it.
     property int _poolCols: 0
-    onMColumnsChanged: if (mColumns > _poolCols) _poolCols = mColumns
-    Component.onCompleted: if (mColumns > _poolCols) _poolCols = mColumns
+    onMColumnsChanged: {
+        if (mColumns > _poolCols) {
+            _poolCols = mColumns
+            _syncSlots()
+        }
+        if (visible) slotTrimTimer.restart()
+    }
+    Component.onCompleted: {
+        if (mColumns > _poolCols) _poolCols = mColumns
+        _syncSlots()
+    }
 
     readonly property int poolRows: {
         if (!_poolActive && !hasValidMetrics) return 0
         var pitch = Math.max(1, mCardH + mRowSpacing)
         var h = Math.max(0, detailGridFlickable.height)
         return Math.ceil((h + 2 * mViewportBuffer) / pitch) + 1
+    }
+
+    property int _slotCount: 0
+    // The card delegates' model. A ListModel, not the integer _slotCount: a Repeater given an integer model
+    // that changes count rebuilds every delegate, a ListModel only appends the new ones.
+    ListModel { id: slotListModel }
+    property var slotG: []
+    // First and last chart of the current window: a card holding a chart outside it keeps the chart (so it can
+    // be handed back for free when the window moves back) but leaves the item tree (see the card delegate).
+    property int _winG0: 0
+    property int _winG1: -1
+    // Charts whose cards stay in the item tree. Normally the window; during a jump it only widens, so a
+    // scroll-bar drag does not take cards out and put them back every tick (they keep showing their own
+    // chart at its own place, off screen). A column change narrows it at once: cards left in the tree are
+    // what a resize step pays for.
+    property int _keepG0: 0
+    property int _keepG1: -1
+    property string _lastWindowKey: ""
+
+    property var _prevFlatCharts: []
+
+    function _chartKey(c) {
+        return c ? String(c.songDbId) + "|" + String(c.arcaeaId) + "|" + String(c.difficulty) : ""
+    }
+
+    function _carrySlots(oldCharts, newCharts) {
+        var next = _filledSlots(_slotCount, -1)
+        if (!oldCharts || oldCharts.length <= 0 || !newCharts || newCharts.length <= 0) return next
+        var byKey = ({})
+        for (var g = 0; g < newCharts.length; ++g) {
+            var key = _chartKey(newCharts[g])
+            if (byKey[key] === undefined) byKey[key] = g
+        }
+        var cur = slotG
+        var taken = ({})
+        for (var k = 0; k < next.length && k < cur.length; ++k) {
+            var og = cur[k]
+            if (og < 0 || og >= oldCharts.length) continue
+            var ng = byKey[_chartKey(oldCharts[og])]
+            if (ng === undefined || taken[ng]) continue
+            taken[ng] = true
+            next[k] = ng
+        }
+        return next
+    }
+
+    function _filledSlots(n, v) {
+        var a = new Array(n)
+        for (var i = 0; i < n; ++i) a[i] = v
+        return a
+    }
+
+    // Slots only ever grow (high-water mark of rows x columns), so existing cards survive intact.
+    function _setSlotCount(n) {
+        if (n <= _slotCount) return
+        var a = slotG.slice()
+        while (a.length < n) a.push(-1)
+        slotG = a
+        while (slotListModel.count < n) slotListModel.append({})
+        _slotCount = n
+    }
+
+    function _syncSlots() {
+        if (!visible) return
+        _setSlotCount(poolRows * Math.max(_poolCols, mColumns))
+        _reassign()
+        slotTrimTimer.restart()
+    }
+    onPoolRowsChanged: _syncSlots()
+
+    // Slots left over from a wider layout only hold memory, so they are given up once the size has been steady
+    // for a while (never while the window is being dragged: the next widening would have to create them again).
+    Timer {
+        id: slotTrimTimer
+        interval: 1500
+        onTriggered: gridDetailRoot._trimSlots()
+    }
+
+    function _trimSlots() {
+        if (!visible) return  // becoming visible runs _syncSlots, which restarts the timer
+        if (gridResizeBusy()) {
+            slotTrimTimer.restart()
+            return
+        }
+        var target = poolRows * mColumns
+        if (_slotCount <= target) {
+            _poolCols = mColumns
+            return
+        }
+        var drop = _slotCount - target
+        var a = slotG.slice()
+        for (var k = a.length - 1; k >= 0 && drop > 0; --k) {
+            var g = a[k]
+            if (g >= _winG0 && g <= _winG1) continue
+            slotListModel.remove(k)
+            a.splice(k, 1)
+            --drop
+        }
+        slotG = a
+        _slotCount = slotListModel.count
+        _poolCols = mColumns
+    }
+
+    function gridResizeBusy() {
+        return holdOffscreenRows || _deferThumbnails
+    }
+
+    // First index in ascending `a` that is >= v (a.length when none).
+    function _lowerBound(a, v) {
+        var lo = 0
+        var hi = a.length
+        while (lo < hi) {
+            var mid = (lo + hi) >> 1
+            if (a[mid] < v) lo = mid + 1
+            else hi = mid
+        }
+        return lo
+    }
+
+    // Gives every chart of the window a card. The window is the pool's rows (viewport plus buffer); while a
+    // jump or a column change is settling it is only the rows in the viewport, and the buffer catches up
+    // afterwards (rebinding a card is the whole cost of both). A card whose chart is still inside the
+    // window keeps it. Cards left over keep their old chart, which is still shown at its own position.
+    function _reassign(force) {
+        if (!visible || !hasValidMetrics || _slotCount <= 0) return
+        var rt = rowTable
+        var ys = rt.rowYs
+        var nrows = ys ? ys.length : 0
+        var fl = _flat
+        if (nrows <= 0 || fl.charts.length <= 0) return
+        var cols = mColumns
+        var r0
+        var r1
+        if (_deferThumbnails || holdOffscreenRows) {
+            var top = detailGridFlickable.contentY
+            r0 = _lowerBound(ys, top - mCardH + 0.001)
+            r1 = _lowerBound(ys, top + detailGridFlickable.height) - 1
+        } else {
+            r0 = firstRow
+            r1 = firstRow + poolRows - 1
+        }
+        r0 = Math.max(0, r0)
+        r1 = Math.min(nrows - 1, r1)
+        if (r1 < r0) return
+        var g0 = fl.start[rt.tierIndices[r0]] + rt.rowIndices[r0] * cols
+        var g1 = Math.min(fl.start[rt.tierIndices[r1]] + (rt.rowIndices[r1] + 1) * cols - 1, fl.end[rt.tierIndices[r1]])
+        if (g1 - g0 + 1 > _slotCount) g1 = g0 + _slotCount - 1
+        if (_deferThumbnails && !holdOffscreenRows && _keepG1 >= _keepG0) {
+            _keepG0 = Math.min(_keepG0, g0)
+            _keepG1 = Math.max(_keepG1, g1)
+        } else {
+            _keepG0 = g0
+            _keepG1 = g1
+        }
+        var key = g0 + "," + g1
+        if (!force && key === _lastWindowKey) return
+        _lastWindowKey = key
+        _winG0 = g0
+        _winG1 = g1
+        var cur = slotG
+        var have = ({})
+        var free = []
+        for (var k = 0; k < cur.length; ++k) {
+            var g = cur[k]
+            if (g >= g0 && g <= g1) have[g] = true
+            else free.push(k)
+        }
+        var next = null
+        var fi = 0
+        for (var want = g0; want <= g1; ++want) {
+            if (have[want]) continue
+            if (fi >= free.length) break
+            if (next === null) next = cur.slice()
+            next[free[fi++]] = want
+        }
+        if (next !== null) slotG = next
+    }
+
+    function _computeSnapPoints() {
+        if (!gridDetailRoot.hasValidMetrics) return []
+        var tiers = gridDetailRoot.gridTiers || []
+        var n = tiers.length
+        var dArr = (gridDetailRoot.tierMetrics && gridDetailRoot.tierMetrics.dPositions)
+            ? gridDetailRoot.tierMetrics.dPositions
+            : []
+        var out = []
+        for (var k = 0; k < n && k < dArr.length; ++k) {
+            var v = Number(dArr[k])
+            if (!isNaN(v)) out.push(v)
+        }
+        return out
     }
 
     property string _fallbackScoreDisplayOption: "score"
@@ -1046,17 +1333,26 @@ Item {
                 showDirectionToggle: true
                 sortAscending: gridDetailRoot.currentInnerSortAscending
                 onOptionSelected: function(val) {
-                    gridDetailRoot._fallbackInnerSortMode = val
-                    if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridInnerSortMode === "function") {
-                        statisticsHandler.setGridInnerSortMode(val)
+                    if (val === gridDetailRoot.currentInnerSortMode) return
+                    var apply = function() {
+                        gridDetailRoot._fallbackInnerSortMode = val
+                        if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridInnerSortMode === "function") {
+                            statisticsHandler.setGridInnerSortMode(val)
+                        }
                     }
+                    if (gridDetailRoot.requestChange) gridDetailRoot.requestChange(apply)
+                    else apply()
                 }
                 onDirectionToggled: {
                     var nextAsc = !gridDetailRoot.currentInnerSortAscending
-                    gridDetailRoot._fallbackInnerSortAscending = nextAsc
-                    if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridInnerSortAscending === "function") {
-                        statisticsHandler.setGridInnerSortAscending(nextAsc)
+                    var apply = function() {
+                        gridDetailRoot._fallbackInnerSortAscending = nextAsc
+                        if (typeof statisticsHandler !== "undefined" && statisticsHandler && typeof statisticsHandler.setGridInnerSortAscending === "function") {
+                            statisticsHandler.setGridInnerSortAscending(nextAsc)
+                        }
                     }
+                    if (gridDetailRoot.requestChange) gridDetailRoot.requestChange(apply)
+                    else apply()
                 }
             }
         }
@@ -1143,24 +1439,7 @@ Item {
             var lastD = (n > 0 && n - 1 < dArr.length) ? Number(dArr[n - 1]) : 0
             return Math.max(height, totalH, n > 0 ? (lastD + height) : 0)
         }
-        snapPoints: {
-            if (!gridDetailRoot.hasValidMetrics) return []
-            var tiers = gridDetailRoot.gridTiers || []
-            var n = tiers.length
-            var dArr = (gridDetailRoot.tierMetrics && gridDetailRoot.tierMetrics.dPositions)
-                ? gridDetailRoot.tierMetrics.dPositions
-                : []
-            var maxY = Math.max(0, detailGridFlickable.contentHeight - detailGridFlickable.height)
-            var out = []
-            for (var k = 0; k < n && k < dArr.length; ++k) {
-                var v = Math.max(0, Math.min(maxY, Number(dArr[k])))
-                if (isNaN(v)) continue
-                if (out.length === 0 || Math.abs(v - out[out.length - 1]) > 1e-6) {
-                    out.push(v)
-                }
-            }
-            return out
-        }
+        snapPointsProvider: gridDetailRoot._computeSnapPoints
         sharedScrollY: gridDetailRoot.sharedScrollY
         syncEnabled: gridDetailRoot.visible && gridDetailRoot.hasValidMetrics
         onScrollSynced: function(newY) {
@@ -1225,80 +1504,59 @@ Item {
             }
         }
 
-        // Fixed-size ring buffer pool of card rows (exact same coordinates as Grid: x = leftPad + c*(cardW+colSpacing), y = dStart + topPad + r*(cardH+rowSpacing))
-        Repeater {
-            id: detailRowRepeater
-            objectName: "detailRowRepeater"
-            model: gridDetailRoot.poolRows
+        // Pool of cards (see "Pool of cards" above). A card's x/y follow from its chart's index inside its tier and the
+        // column count (same coordinates as Grid: x = leftPad + c*(cardW+colSpacing), y = dStart + topPad + r*(cardH+rowSpacing)).
+        // An Instantiator, not a Repeater: each card sets its own parent (null while outside the window), and a
+        // Repeater would try to stack a new card after a parked one ("stackAfter ... must be a sibling").
+        Instantiator {
+            id: detailCardPool
+            objectName: "detailCardPool"
+            model: slotListModel
 
-            delegate: Item {
-                id: cardRowItem
-                objectName: "gridCardRowSlot"
-                readonly property int poolCount: Math.max(1, gridDetailRoot.poolRows)
-                readonly property int firstR: gridDetailRoot.firstRow
-                readonly property int targetRow: firstR + (((index - firstR) % poolCount) + poolCount) % poolCount
-                readonly property bool hasRow: targetRow >= 0
-                    && targetRow < gridDetailRoot.totalRows
-                    && gridDetailRoot.rowTable.rowYs !== undefined
-                    && targetRow < gridDetailRoot.rowTable.rowYs.length
-                readonly property int tierIndex: hasRow ? Number(gridDetailRoot.rowTable.tierIndices[targetRow]) : -1
-                readonly property int rowIndex: hasRow ? Number(gridDetailRoot.rowTable.rowIndices[targetRow]) : 0
-                readonly property var tierData: (hasRow && gridDetailRoot.gridTiers && tierIndex >= 0 && tierIndex < gridDetailRoot.gridTiers.length)
-                    ? gridDetailRoot.gridTiers[tierIndex]
-                    : null
-                readonly property var chartsList: (tierData && tierData.charts) ? tierData.charts : null
-                readonly property int cols: gridDetailRoot.mColumns
-                readonly property int rowStartIdx: rowIndex * cols
-
-                visible: hasRow
-                x: gridDetailRoot.mLeftPad
-                y: hasRow ? Number(gridDetailRoot.rowTable.rowYs[targetRow]) : 0
-                width: cols * gridDetailRoot.mCardW + Math.max(0, cols - 1) * gridDetailRoot.mColSpacing
-                height: gridDetailRoot.mCardH
-
-                Repeater {
-                    id: detailRowCardsRepeater
-                    objectName: "detailRowCardsRepeater"
-                    model: Math.max(gridDetailRoot._poolCols, cardRowItem.cols)
-
-                    // Zoom: the card keeps its 112x176 layout and is uniformly scaled (vector re-render, no bitmap),
-                    // so text wrapping, badges and bars keep exact proportions at every size.
-                    delegate: GridChartCard {
-                        id: gridChartCardDelegate
-                        readonly property int chartIdx: cardRowItem.rowStartIdx + index
-                        readonly property bool hasChart: Boolean(
-                            cardRowItem.hasRow
-                            && index < cardRowItem.cols
-                            && cardRowItem.chartsList
-                            && chartIdx >= 0
-                            && chartIdx < cardRowItem.chartsList.length
-                        )
-                        x: Math.round(index * (gridDetailRoot.mCardW + gridDetailRoot.mColSpacing))
-                        y: 0
-                        transformOrigin: Item.TopLeft
-                        scale: gridDetailRoot.mScale
-                        visible: hasChart
-                        chartData: hasChart ? cardRowItem.chartsList[chartIdx] : null
-                        barMode: gridDetailRoot.currentBarMode
-                        thumbnailVersion: gridDetailRoot.currentThumbnailVersion
-                        deferThumbnail: gridDetailRoot._deferThumbnails
-                        favOverrides: gridDetailRoot.favOverrides
-                        favVersion: gridDetailRoot.favVersion
-                        forcedHover: Boolean(
-                            hasChart
-                            && gridDetailRoot.highlightSongDbId >= 0
-                            && chartData
-                            && gridChartCardDelegate.songDbId === gridDetailRoot.highlightSongDbId
-                            && (gridDetailRoot.highlightDifficulty < 0 || Number(chartData.difficulty) === gridDetailRoot.highlightDifficulty)
-                        )
-                        onHoverObserved: function(scenePos) {
-                            gridDetailRoot.cardHoverObserved(scenePos)
-                        }
-                        onCardClicked: function(songDbId, difficulty) {
-                            if (typeof statisticsHandler !== "undefined" && statisticsHandler) {
-                                statisticsHandler.selectGridChart(songDbId, difficulty)
-                            }
-                        }
+            // Zoom: the card keeps its 112x176 layout and is uniformly scaled (vector re-render, no bitmap),
+            // so text wrapping, badges and bars keep exact proportions at every size.
+            delegate: GridChartCard {
+                id: gridChartCardDelegate
+                // A removed card (slot trim) sees index -1 before it is destroyed.
+                readonly property int slotChart: {
+                    var g = index >= 0 ? gridDetailRoot.slotG[index] : undefined
+                    return g === undefined ? -1 : g
+                }
+                readonly property bool hasChart: slotChart >= 0 && slotChart < gridDetailRoot._flat.charts.length
+                readonly property int chartIndexInTier: hasChart ? gridDetailRoot._flat.idx[slotChart] : 0
+                readonly property int tierOfChart: hasChart ? gridDetailRoot._flat.tier[slotChart] : 0
+                readonly property int colOfChart: chartIndexInTier % gridDetailRoot.mColumns
+                readonly property int rowOfChart: Math.floor(chartIndexInTier / gridDetailRoot.mColumns)
+                x: hasChart ? gridDetailRoot.mLeftPad + Math.round(colOfChart * (gridDetailRoot.mCardW + gridDetailRoot.mColSpacing)) : 0
+                y: hasChart ? Math.round(Number(gridDetailRoot.tierMetrics.dPositions[tierOfChart]) + gridDetailRoot.mTopPad + rowOfChart * (gridDetailRoot.mCardH + gridDetailRoot.mRowSpacing)) : 0
+                transformOrigin: Item.TopLeft
+                scale: gridDetailRoot.mScale
+                // A card outside the window leaves the item tree (parent null) instead of only hiding: Qt walks
+                // every descendant, hidden or not, on each size change above it (transformChanged), so ~100
+                // hidden cards doubled the cost of a window resize step. Coming back only rebuilds its nodes.
+                readonly property bool placed: hasChart && gridDetailRoot.hasValidMetrics && slotChart >= gridDetailRoot._keepG0 && slotChart <= gridDetailRoot._keepG1
+                visible: placed
+                onPlacedChanged: parent = placed ? detailGridFlickable.contentItem : null
+                Component.onCompleted: parent = placed ? detailGridFlickable.contentItem : null
+                chartData: hasChart ? gridDetailRoot._flat.charts[slotChart] : null
+                barMode: gridDetailRoot.currentBarMode
+                thumbnailVersion: gridDetailRoot.currentThumbnailVersion
+                deferThumbnail: gridDetailRoot._deferThumbnails
+                favOverrides: gridDetailRoot.favOverrides
+                favVersion: gridDetailRoot.favVersion
+                forcedHover: Boolean(
+                    hasChart
+                    && gridDetailRoot.highlightSongDbId >= 0
+                    && chartData
+                    && gridChartCardDelegate.songDbId === gridDetailRoot.highlightSongDbId
+                    && (gridDetailRoot.highlightDifficulty < 0 || Number(chartData.difficulty) === gridDetailRoot.highlightDifficulty)
+                )
+                onHoverObserved: function(scenePos) {
+                    gridDetailRoot.cardHoverObserved(scenePos)
+                }
+                onCardClicked: function(songDbId, difficulty) {
+                    if (typeof statisticsHandler !== "undefined" && statisticsHandler) {
+                        statisticsHandler.selectGridChart(songDbId, difficulty)
                     }
                 }
             }

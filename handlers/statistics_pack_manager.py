@@ -33,10 +33,14 @@ class StatisticsPackManager:
         return self.current_pack or {}
 
     def get_pack_items_for_qml(self) -> list:
+        # 'songs' is ~90% of the pack data and QML reads it only from the selected
+        # pack (currentPack, or the expanded item as a fallback). Converting it for
+        # every pack cost ~85ms per packItems emit, so only expanded packs carry it.
         items = []
         for pack in self.pack_items:
-            p = dict(pack)
-            p['expanded'] = bool(pack.get('id') in self.expanded_pack_ids)
+            expanded = pack.get('id') in self.expanded_pack_ids
+            p = dict(pack) if expanded else {k: v for k, v in pack.items() if k != 'songs'}
+            p['expanded'] = expanded
             items.append(p)
         return items
 
@@ -238,7 +242,7 @@ class StatisticsPackManager:
         self.current_pack = new_current
         self._handler.packItemsChanged.emit()
 
-        # [Task 82] QML 트랜지션 머신이 먼저 deselect 상태를 인지해 cachedLastPack을 보존하도록 선행 방출
+        # [Task 82] 팩 선택 해제를 다른 시그널보다 먼저 방출한다 (QML이 상세 전환을 요청할 때 최신 상태를 읽도록)
         if self.expanded_pack_ids != old_expanded_ids:
             self._handler.expandedPackIdsChanged.emit()
         if self.is_pack_detail_view != old_is_pack_detail_view:

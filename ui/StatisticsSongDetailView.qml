@@ -62,13 +62,45 @@ ColumnLayout {
                                 )
                                 property bool showBackToPack: Boolean(
                                     (typeof slotRoot !== "undefined" && slotRoot && slotRoot.showBackToPack) ||
-                                    showBackToGrid ||
-                                    (typeof detailedViewStackContainer !== "undefined" && detailedViewStackContainer && (detailedViewStackContainer.isCrossfading || detailedViewStackContainer.isDeselectingPack) && detailedViewStackContainer.isReturningFromPackSubSong)
+                                    showBackToGrid
                                 )
                             Layout.fillWidth: true
-                            Layout.preferredHeight: showBackToPack ? (isNarrow ? 236 : 238) : (isNarrow ? 180 : 200)
+                            // One animated progress (0: no "Back to" bar, 1: bar shown) drives the header height and
+                            // every top offset below, so on each frame they agree exactly. Separate Behaviors plus a
+                            // RowLayout stretched between top and bottom anchors could round the thumbnail and the
+                            // text column 1px apart while the header height waited for the layout polish.
+                            // The bar state on screen. While the page snapshot is up (list/grid or display-mode switch)
+                            // it keeps the captured state and follows showBackToPack once the 60ms fade has finished:
+                            // collapsing under the page snapshot blends two crops of the background thumbnail. The
+                            // detail crossfade is not waited for: the bar expanding or collapsing together with it is
+                            // the intended spec (user decision 2026-12-10).
+                            // barShowsGrid is the label the bar shows; it only follows showBackToGrid while the bar
+                            // stays shown, so a leaving bar keeps its own label instead of flipping to the other one.
+                            property bool barShown: false
+                            property bool barShowsGrid: false
+                            function _syncBar() {
+                                if (_pageCovered) return
+                                barShown = showBackToPack
+                                if (showBackToPack) barShowsGrid = showBackToGrid
+                            }
+                            Component.onCompleted: { barShown = showBackToPack; barShowsGrid = showBackToGrid }
+                            readonly property Item _pageTransition: songDetailPage.statsRoot ? songDetailPage.statsRoot.pageTransitionRef : null
+                            readonly property bool _pageCovered: Boolean(_pageTransition && _pageTransition.phase !== "idle")
+                            // Coalesced: one switch can pass through an intermediate slot state (e.g. the bar flags
+                            // flip one after the other), which must not pick a label for the leaving bar.
+                            onShowBackToPackChanged: Qt.callLater(_syncBar)
+                            onShowBackToGridChanged: Qt.callLater(_syncBar)
+                            on_PageCoveredChanged: _syncBar()
+                            property real backBarProgress: barShown ? 1 : 0
+                            // 160ms InOutQuad: with 140ms OutQuad the first frame after the page snapshot already took
+                            // ~40% of the way (one 30ms frame), so the leaving bar read as vanishing at once; 200ms
+                            // read as slower than the other crossfades.
+                            Behavior on backBarProgress { NumberAnimation { duration: 160; easing.type: Easing.InOutQuad } }
+                            readonly property real collapsedHeight: isNarrow ? 180 : 200
+                            readonly property real collapsedTopMargin: isNarrow ? 15 : 24
+                            readonly property real animatedTopMargin: collapsedTopMargin + backBarProgress * 38
+                            Layout.preferredHeight: collapsedHeight + backBarProgress * (isNarrow ? 56 : 38)
                             implicitHeight: Layout.preferredHeight
-                            Behavior on Layout.preferredHeight { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
 
                             readonly property int effectiveHeaderDiff: {
                                 if (!currentSong) return 2
@@ -98,7 +130,11 @@ ColumnLayout {
                                 anchors.right: parent.right
                                 height: 38
                                 z: 30
-                                visible: headerContainer.showBackToPack
+                                // The bar leaves with its space: on the same progress as the header height it slides
+                                // up out of the header top (clipped here) and fades, and comes back down the same way.
+                                visible: headerContainer.backBarProgress > 0.001
+                                // The slide carries the exit; the fade only finishes it (still 0.75 at half way).
+                                opacity: 1 - (1 - headerContainer.backBarProgress) * (1 - headerContainer.backBarProgress)
                                 clip: true
                                 property bool _barShown: false
                                 onVisibleChanged: {
@@ -113,18 +149,22 @@ ColumnLayout {
                                 Component.onCompleted: _barShown = visible
 
                                 Rectangle {
-                                    anchors.top: parent.top
+                                    id: backBarScrimRect
+                                    // Stays on the card's rounded top; only the gradient and the row move, so nothing shows outside the corners.
+                                    readonly property color scrim: Theme.isDarkMode ? Qt.rgba(0.05, 0.05, 0.12, 0.45) : Qt.rgba(1, 1, 1, 0.50)
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     height: parent.height + (isNarrow ? 0 : 20)
                                     radius: isNarrow ? 0 : 20
+                                    // Where the fade ends: the whole rectangle at rest, pushed up by the hidden part of the bar.
+                                    readonly property real fadeEnd: (height - (1 - headerContainer.backBarProgress) * 38) / height
                                     gradient: Gradient {
                                         GradientStop {
                                             position: 0.0
-                                            color: Theme.isDarkMode ? Qt.rgba(0.05, 0.05, 0.12, 0.45) : Qt.rgba(1, 1, 1, 0.50)
+                                            color: Theme.alpha(backBarScrimRect.scrim, backBarScrimRect.scrim.a * backBarScrimRect.fadeEnd)
                                         }
                                         GradientStop {
-                                            position: isNarrow ? 1.0 : (parent.height / height)
+                                            position: backBarScrimRect.fadeEnd
                                             color: "transparent"
                                         }
                                         GradientStop {
@@ -136,6 +176,7 @@ ColumnLayout {
 
                                     RowLayout {
                                         anchors.top: parent.top
+                                        anchors.topMargin: -(1 - headerContainer.backBarProgress) * 38
                                         anchors.left: parent.left
                                         anchors.right: parent.right
                                         height: 38
@@ -153,7 +194,7 @@ ColumnLayout {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 4
-                                                opacity: headerContainer.showBackToGrid ? 0.0 : 1.0
+                                                opacity: headerContainer.barShowsGrid ? 0.0 : 1.0
                                                 Behavior on opacity {
                                                     enabled: backToPackBarContainer._barShown
                                                     NumberAnimation { duration: 140; easing.type: Easing.OutQuad }
@@ -179,7 +220,7 @@ ColumnLayout {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 4
-                                                opacity: headerContainer.showBackToGrid ? 1.0 : 0.0
+                                                opacity: headerContainer.barShowsGrid ? 1.0 : 0.0
                                                 Behavior on opacity {
                                                     enabled: backToPackBarContainer._barShown
                                                     NumberAnimation { duration: 140; easing.type: Easing.OutQuad }
@@ -207,11 +248,12 @@ ColumnLayout {
                                         anchors.left: parent.left
                                         anchors.right: parent.right
                                         height: 38
+                                        enabled: headerContainer.barShown
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             if (statisticsHandler) {
-                                                if (headerContainer.showBackToGrid) {
+                                                if (headerContainer.barShowsGrid) {   // where the label says
                                                     songDetailPage.backToGridRequested()
                                                     statisticsHandler.returnToGridView()
                                                 } else {
@@ -228,40 +270,24 @@ ColumnLayout {
                                 anchors.fill: parent
                                 clip: true // Hide bottom overflow
 
-                                // Mask for rounded corners (Following home_ui.qml pattern)
-                                Item {
-                                    id: headerMaskItem
-                                    width: parent.width
-                                    height: parent.height + (isNarrow ? 0 : 20)
-                                    visible: false
-                                    layer.enabled: Boolean(currentSong)
-                                    layer.smooth: true
-                                    layer.samples: 4
-                                    
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: isNarrow ? 0 : 20
-                                        color: Theme.textTitle
-                                        antialiasing: true
-                                        smooth: true
-                                    }
-                                }
-
-                                // Content with Blur + Mask Effect
-                                Item {
+                                // Mask + blur layers follow currentSong only (QML 원칙 8).
+                                MaskedImageLayer {
                                     id: headerContentWrapper
+                                    maskObjectName: "headerMaskItem"
                                     width: parent.width
                                     height: parent.height + (isNarrow ? 0 : 20)
-                                    
-                                    layer.enabled: Boolean(currentSong)
-                                    layer.smooth: true
-                                    layer.samples: 4
-                                    layer.effect: MultiEffect {
-                                        maskEnabled: true
-                                        maskSource: headerMaskItem
-                                        maskThresholdMin: 0.3
-                                        maskSpreadAtMin: 0.2
-                                    }
+                                    active: Boolean(currentSong)
+                                    maskThresholdMin: 0.3
+                                    maskSpreadAtMin: 0.2
+                                    maskData: [
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: isNarrow ? 0 : 20
+                                            color: Theme.textTitle
+                                            antialiasing: true
+                                            smooth: true
+                                        }
+                                    ]
 
                                     // Fallback Background
                                     Rectangle {
@@ -270,27 +296,27 @@ ColumnLayout {
                                     }
 
                                     // Blurred Background Image
-                                    CrossfadeImage {
-                                        id: bgImage
+                                    BlurredBackdrop {
                                         anchors.fill: parent
                                         anchors.margins: -20
-                                        targetSource: {
-                                            var _v = thumbnailVersion;
-                                            return statsHandler && currentSong ? statsHandler.getThumbnailPathForDifficulty(currentSong.arcaeaId || "", headerContainer.effectiveHeaderDiff) : ""
-                                        }
-                                        // 클라우드 보관 썸네일 다운로드 대기 중이면 이전 이미지를 유지하고, 로드 완료 후에 크로스페이드
-                                        holdWhileEmpty: {
-                                            var _v = thumbnailVersion;
-                                            return statsHandler && currentSong ? statsHandler.isThumbnailPending(currentSong.arcaeaId || "", headerContainer.effectiveHeaderDiff) : false
-                                        }
-                                        fillMode: Image.PreserveAspectCrop
-                                        antialiasing: true
-                                        
-                                        layer.enabled: Boolean(currentSong)
-                                        layer.effect: MultiEffect {
-                                            blurEnabled: true
-                                            blur: 0.6
-                                            saturation: 0.8
+                                        active: Boolean(currentSong)
+                                        blur: 0.6
+                                        saturation: 0.8
+
+                                        CrossfadeImage {
+                                            id: bgImage
+                                            anchors.fill: parent
+                                            targetSource: {
+                                                var _v = thumbnailVersion;
+                                                return statsHandler && currentSong ? statsHandler.getThumbnailPathForDifficulty(currentSong.arcaeaId || "", headerContainer.effectiveHeaderDiff) : ""
+                                            }
+                                            // 클라우드 보관 썸네일 다운로드 대기 중이면 이전 이미지를 유지하고, 로드 완료 후에 크로스페이드
+                                            holdWhileEmpty: {
+                                                var _v = thumbnailVersion;
+                                                return statsHandler && currentSong ? statsHandler.isThumbnailPending(currentSong.arcaeaId || "", headerContainer.effectiveHeaderDiff) : false
+                                            }
+                                            fillMode: Image.PreserveAspectCrop
+                                            antialiasing: true
                                         }
                                     }
 
@@ -305,15 +331,14 @@ ColumnLayout {
                             RowLayout {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                anchors.bottom: parent.bottom
                                 anchors.top: parent.top
-                                anchors.topMargin: headerContainer.showBackToPack ? (isNarrow ? 53 : 62) : (isNarrow ? 15 : 24)
-                                anchors.bottomMargin: isNarrow ? 15 : 24
+                                anchors.topMargin: headerContainer.animatedTopMargin
+                                // Same value the former bottom anchor gave once settled (bottom margin 15/24), but from
+                                // the shared progress instead of headerContainer.height.
+                                height: headerContainer.Layout.preferredHeight - headerContainer.animatedTopMargin - (isNarrow ? 15 : 24)
                                 anchors.leftMargin: isNarrow ? 15 : 24
                                 anchors.rightMargin: isNarrow ? 15 : 24
                                 spacing: isNarrow ? 15 : 24
-
-                                Behavior on anchors.topMargin { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
                                 
                                 // Thumbnail with real image + Custom Colored Shadow
                                 Item {
@@ -341,7 +366,8 @@ ColumnLayout {
                                             ColorAnimation { duration: 140; easing.type: Easing.OutQuad }
                                         }
                                         
-                                        layer.enabled: Boolean(currentSong) && opacity > 0.0
+                                        // Shown/hidden by opacity (thumbnail crossfade); the layer follows currentSong only (QML 원칙 8).
+                                        layer.enabled: Boolean(currentSong)
                                         layer.effect: MultiEffect {
                                             blurEnabled: true
                                             blur: 1.0
@@ -430,7 +456,9 @@ ColumnLayout {
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
                                                     if (statisticsHandler && currentSong && (currentSong.strictPack || currentSong.pack)) {
-                                                        statisticsHandler.selectPackByName(currentSong.strictPack || currentSong.pack)
+                                                        var packName = currentSong.strictPack || currentSong.pack
+                                                        if (songDetailPage.statsRoot) songDetailPage.statsRoot.selectPackByName(packName)
+                                                        else statisticsHandler.selectPackByName(packName)
                                                     }
                                                 }
                                             }
@@ -556,10 +584,9 @@ ColumnLayout {
                                 visible: Boolean(currentSong && currentSong.arcaeaId)
                                 z: 40
                                 anchors.top: parent.top
-                                anchors.topMargin: headerContainer.showBackToPack ? (isNarrow ? 53 : 62) : (isNarrow ? 15 : 24)
+                                anchors.topMargin: headerContainer.animatedTopMargin
                                 anchors.right: parent.right
                                 anchors.rightMargin: isNarrow ? 15 : 24
-                                Behavior on anchors.topMargin { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
                                 width: 28
                                 height: 28
                                 radius: 8
@@ -646,10 +673,9 @@ ColumnLayout {
                                          && showShortcut
                                 z: 40
                                 anchors.top: parent.top
-                                anchors.topMargin: headerContainer.showBackToPack ? (isNarrow ? 53 : 62) : (isNarrow ? 15 : 24)
+                                anchors.topMargin: headerContainer.animatedTopMargin
                                 anchors.right: (headerSongFavButton.visible ? headerSongFavButton.left : parent.right)
                                 anchors.rightMargin: headerSongFavButton.visible ? 8 : (isNarrow ? 15 : 24)
-                                Behavior on anchors.topMargin { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
                                 width: sheetSearchRow.implicitWidth + 16
                                 height: 28
                                 radius: 8

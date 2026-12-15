@@ -42,6 +42,13 @@ def pick_installed_family(candidates: Iterable[str], installed: Iterable[str], f
     return fallback
 
 
+def _installed_candidates(candidates: Iterable[str]) -> list[str]:
+    """The candidates that are installed. QFontDatabase.styles(name) populates only that family;
+    QFontDatabase.families() populates every installed family (600+ on Windows), which cost
+    80-400 ms on each app start."""
+    return [name for name in candidates if QFontDatabase.styles(name)]
+
+
 def _resolve_base_ui_family(installed: list[str]) -> str:
     system_family = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
     return pick_installed_family(BASE_UI_FONT_CANDIDATES, installed, system_family)
@@ -97,7 +104,7 @@ def get_app_root() -> str:
 
 def register_embedded_fonts() -> dict[str, str]:
     """Register embedded title, UI fallback, and monospace fonts and return QML context properties."""
-    installed = QFontDatabase.families()
+    installed = _installed_candidates((*BASE_UI_FONT_CANDIDATES, *MONO_FONT_CANDIDATES))
     base_ui_font_family = _resolve_base_ui_family(installed)
     system_mono_font_family = _resolve_mono_family(installed)
     print(f"[font] Base UI font '{base_ui_font_family}', system mono font '{system_mono_font_family}'")
@@ -119,12 +126,27 @@ def register_embedded_fonts() -> dict[str, str]:
         system_mono_font_family,
     )
 
+    add_hangul_fallback_for_title_font(title_font_family, ui_fallback_font_family)
+
     return _make_qml_context(
         base_ui_font_family,
         title_font_family,
         mono_font_family,
         ui_fallback_font_family,
     )
+
+
+def add_hangul_fallback_for_title_font(title_font_family: str, fallback_font_family: str) -> None:
+    """Let title-font text fall back to the embedded UI fallback font for missing glyphs.
+
+    The title font (Noto Sans JP) has no Hangul, so Korean in title-font text (e.g. the
+    translated "Uncategorized" pack name) otherwise falls back to an arbitrary system font
+    (Gulim on Windows). A substitution is also used as a glyph fallback by Qt.
+    """
+    if not title_font_family or not fallback_font_family or title_font_family == fallback_font_family:
+        return
+    if fallback_font_family not in QFont.substitutes(title_font_family):
+        QFont.insertSubstitution(title_font_family, fallback_font_family)
 
 
 def apply_app_ui_font_fallback(app, base_ui_font_family: str, fallback_font_family: str) -> list[str]:

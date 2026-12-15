@@ -26,8 +26,22 @@ from repositories.song_repository import (
 from services.song_linker import build_ao_units, link_sources
 from services.write_conflict_guard import clear_write_activity, mark_write_activity
 from utils.configuration import get_cache_dir
-from utils.web_consultantsheet import fetch_sheet_songs
-from utils.web_wiki import fetch_wiki_songs
+
+
+# The source clients are imported only when a rebuild actually fetches: web_consultantsheet pulls in
+# google-auth, gspread and requests, and web_wiki pulls in bs4 (~0.7 s of the ~1 s startup import time,
+# and hundreds of files to read on a cold start), while every app start imports this module through
+# startup_handler / settings_handler / web_arcaeaonline. Kept as module functions so tests can patch them.
+def fetch_sheet_songs():
+    from utils.web_consultantsheet import fetch_sheet_songs as _fetch_sheet_songs
+
+    return _fetch_sheet_songs()
+
+
+def fetch_wiki_songs():
+    from utils.web_wiki import fetch_wiki_songs as _fetch_wiki_songs
+
+    return _fetch_wiki_songs()
 
 
 def _load_ao_observations(scores_db_path: str) -> list[AoObservation]:

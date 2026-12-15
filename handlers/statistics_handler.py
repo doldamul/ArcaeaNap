@@ -9,6 +9,8 @@ from handlers.statistics_pack_manager import StatisticsPackManager
 from handlers.statistics_filter_manager import StatisticsFilterManager
 from handlers.statistics_grid_manager import StatisticsGridManager
 from services.grid_service import default_inner_sort_ascending
+from utils import perf_trace
+from utils.qml_json import to_qml_json
 
 
 class StatisticsHandler(QObject):
@@ -61,6 +63,15 @@ class StatisticsHandler(QObject):
         self._pack_manager = StatisticsPackManager(self, self._service)
         self._filter_manager = StatisticsFilterManager(self, self._service)
         self._grid_manager = StatisticsGridManager(self, self._service)
+
+        # Perf instrumentation (no-op unless ARCAEANAP_PERF=1): split compute vs. model reset.
+        perf_trace.instrument_methods(
+            self._service, "compute",
+            ("build_full_items", "filter_items", "sort_items", "apply_display_values"),
+        )
+        perf_trace.instrument_methods(self._list_model, "model", ("reset_items",))
+        perf_trace.instrument_methods(self._pack_manager, "compute", ("rebuild_pack_items",))
+        perf_trace.instrument_methods(self._grid_manager, "compute", ("rebuild_grid_tiers",))
 
         self._settings_handler = None
         self._thumbnail_service = ThumbnailService.get_instance()
@@ -438,9 +449,17 @@ class StatisticsHandler(QObject):
     def currentPack(self):
         return self._pack_manager.get_current_pack()
 
+    @pyqtProperty(str, notify=currentPackChanged)
+    def currentPackJson(self) -> str:
+        return to_qml_json(self._pack_manager.get_current_pack(), "currentPack")
+
     @pyqtProperty('QVariantList', notify=gridTiersChanged)
     def gridTiers(self):
         return self._grid_manager.get_grid_tiers_for_qml()
+
+    @pyqtProperty(str, notify=gridTiersChanged)
+    def gridTiersJson(self) -> str:
+        return self._grid_manager.get_grid_tiers_json()
 
     @pyqtProperty(int, notify=gridTiersChanged)
     def gridTiersRevision(self) -> int:
@@ -500,6 +519,10 @@ class StatisticsHandler(QObject):
     @pyqtProperty('QVariantList', notify=packItemsChanged)
     def packItems(self):
         return self._pack_manager.get_pack_items_for_qml()
+
+    @pyqtProperty(str, notify=packItemsChanged)
+    def packItemsJson(self) -> str:
+        return to_qml_json(self._pack_manager.get_pack_items_for_qml(), "packItems")
 
     @pyqtProperty('QVariantList', notify=expandedPackIdsChanged)
     def expandedPackIds(self):
@@ -682,6 +705,7 @@ class StatisticsHandler(QObject):
             self.isFavoriteTogglingChanged.emit(False)
 
     @pyqtSlot(str)
+    @perf_trace.traced("slot.setDisplayMode")
     def setDisplayMode(self, mode):
         if mode == "grid":
             # Legacy entry point: the former Grid mode is Chart + Grid view.
@@ -699,6 +723,7 @@ class StatisticsHandler(QObject):
         self._activate_list_mode(mode, old_mode)
 
     @pyqtSlot(str)
+    @perf_trace.traced("slot.setViewStyle")
     def setViewStyle(self, style):
         if style not in ("list", "grid") or style == self._view_style:
             return
@@ -745,6 +770,7 @@ class StatisticsHandler(QObject):
         self.isGridDetailViewChanged.emit()
 
     @pyqtSlot(str)
+    @perf_trace.traced("slot.setSortMode")
     def setSortMode(self, mode):
         if mode != self._sort_mode:
             self._sort_mode = mode
@@ -757,6 +783,7 @@ class StatisticsHandler(QObject):
                 self.gridScrollTargetChanged.emit()
 
     @pyqtSlot()
+    @perf_trace.traced("slot.toggleSortOrder")
     def toggleSortOrder(self):
         self._sort_ascending = not self._sort_ascending
         if self._is_grid():
@@ -772,6 +799,7 @@ class StatisticsHandler(QObject):
             self._on_search_changed()
 
     @pyqtSlot(str, 'QVariant')
+    @perf_trace.traced("slot.setFilter")
     def setFilter(self, filter_type, value):
         self._filter_manager.set_filter(filter_type, value)
         self._on_filter_changed(selection_mode='adjacent_fallback')
@@ -938,10 +966,12 @@ class StatisticsHandler(QObject):
 
     @pyqtSlot(int, int)
     @pyqtSlot('QVariant', int)
+    @perf_trace.traced("slot.selectGridChart")
     def selectGridChart(self, song_db_id, difficulty: int = 2):
         self._grid_manager.select_grid_chart(song_db_id, difficulty)
 
     @pyqtSlot()
+    @perf_trace.traced("slot.returnToGridView")
     def returnToGridView(self):
         self._grid_manager.return_to_grid_view()
 

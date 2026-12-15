@@ -4,12 +4,16 @@ Playwright Chromium 브라우저 유틸리티 모듈
 Selenium의 browserdriver.py를 대체하며, Chromium 실행과 테마 동기화를 담당합니다.
 """
 
+from __future__ import annotations
+
 import ctypes
 import logging
 import sys
 from ctypes import wintypes
+from typing import TYPE_CHECKING
 
-from playwright.sync_api import Playwright, Browser
+if TYPE_CHECKING:  # type-only: playwright is imported by the caller when a browser session starts
+    from playwright.sync_api import Playwright, Browser
 
 
 logger = logging.getLogger(__name__)
