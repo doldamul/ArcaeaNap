@@ -1,5 +1,5 @@
 """Auto-generated build information. Do not edit manually."""
 
 APP_TITLE = "ArcaeaNap"
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
 BUILD_TIMESTAMP = 0.0
