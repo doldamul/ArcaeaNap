@@ -3,7 +3,13 @@ from __future__ import annotations
 from utils.configuration import config, get_cache_dir
 from utils.disrupt import block_pointer_events, restore_pointer_events
 from utils.song_db_builder import relink_songs_db
+from utils.score_response_log import Observation, ScoreResponseLog
 from repositories.score_repository import ScoreRepository, PlayCountRepository, PinRepository, CountModeCompletionRepository
+from repositories.year_boundary_repository import PendingCount, YearBoundaryRepository
+from services.year_boundary import (
+    BoundaryWindow, ChartEvidence, classify_page, current_count_year, narrow, settle_pending,
+    utc_year, window_at, window_of_year,
+)
 import contextlib
 import sqlite3
 import time
@@ -12,7 +18,6 @@ import re
 import base64
 import threading
 import sys
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 # playwright (~0.13 s, many files on a cold start) is imported when a browser session starts, not when
 # AnalysisHandler builds the analyzer at app start.
@@ -141,6 +146,7 @@ class ArcaeaOnline:
         self.context: Optional[BrowserContext] = None
         self.page: Optional[Page] = None
         self.thumbnail_collector = ThumbnailCollector()
+        self.score_responses = ScoreResponseLog()
         
         # Repository instances
         self._score_repo = ScoreRepository()
@@ -148,6 +154,7 @@ class ArcaeaOnline:
         self._count_completion_repo = CountModeCompletionRepository()
         self._pending_completions: Set[int] = set()  # 감지됐지만 아직 DB에 기록되지 않은 완료 난이도
         self._pin_repo = PinRepository()
+        self._year_boundary_repo = YearBoundaryRepository()
         
         self.log_callback = None
         self.data_changed_callback = None  # Called when data is saved to DB or thumbnails are saved
@@ -1102,6 +1109,7 @@ class ArcaeaOnline:
 
         # Response intercept
         self.page.on("response", self.thumbnail_collector.handle_response)
+        self.page.on("response", self.score_responses.handle_response)
         
         # API Request tracking
         self.page.on("request", self._on_request)
@@ -1422,6 +1430,8 @@ class ArcaeaOnline:
         self.notify_progress_changed()
         
         # 3. DB 저장
+        # 횟수가 어느 해 것인지는 저장 시각이 아니라 이 페이지의 응답을 받은 시각으로 정한다.
+        observation = self.score_responses.observe(page_data.scores, int(time.time() * 1000))
         
         mark_write_activity("user_scores_db", "analysis_save")
         with contextlib.closing(sqlite3.connect(self.db_path, timeout=10)) as conn, conn:
@@ -1432,31 +1442,48 @@ class ArcaeaOnline:
                 # 테이블 생성
                 self._score_repo.ensure_tables(cursor)
                 
+                # 연간 리셋 전후 판정 (새 값을 쓰기 전의 DB와 비교한다)
+                verdicts = {}
+                window = window_at(observation.at)
+                if window:
+                    verdict = classify_page(self._page_evidence(cursor, page_data.scores, window), window)
+                    verdicts[observation.at] = verdict
+                    bounds = self._year_boundary_repo.get_bounds(cursor, window.year)
+                    narrowed = narrow(bounds, verdict, observation.at, observation.exact)
+                    if narrowed != bounds:
+                        self._year_boundary_repo.save_bounds(cursor, window.year, narrowed)
+
                 # INSERT 데이터 준비
-                score_inserts, count_updates = self._prepare_inserts(
-                    cursor, page_data.scores, difficulty
+                score_inserts, count_updates, pending_counts = self._prepare_inserts(
+                    cursor, page_data.scores, difficulty, observation
                 )
                 
                 # INSERT 실행
                 self._score_repo.insert_scores(cursor, score_inserts)
                 self._play_count_repo.upsert_counts(cursor, count_updates)
+                self._year_boundary_repo.add_pending(cursor, pending_counts)
+                settle_pending(cursor, verdicts)
 
                 # Play Count Analyze Mode: 마지막 갱신 곡과 완료 기록
                 had_pending = False
                 last_updated_changed = False
                 if self.play_count_mode:
-                    current_year = datetime.now(timezone.utc).year
-                    for upd in reversed(count_updates):
-                        if upd[2] == current_year:
-                            if self.count_mode.last_updated.get(difficulty) != upd[0]:
-                                self.count_mode.last_updated[difficulty] = upd[0]
+                    observed_year = utc_year(observation.at)
+                    counted = {upd[0] for upd in count_updates if upd[2] == observed_year}
+                    counted.update(p.arcaea_id for p in pending_counts if p.server_count > 0)
+                    for item in reversed(page_data.scores):
+                        if item.get('song_id') in counted:
+                            if self.count_mode.last_updated.get(difficulty) != item['song_id']:
+                                self.count_mode.last_updated[difficulty] = item['song_id']
                                 last_updated_changed = True
                             break
                     if self._pending_completions:
                         had_pending = True
                         completed_at_ms = int(time.time() * 1000)
+                        count_year = current_count_year(cursor, completed_at_ms)
                         for pending_diff in sorted(self._pending_completions):
-                            self._count_completion_repo.record(cursor, pending_diff, completed_at_ms)
+                            self._count_completion_repo.record(
+                                cursor, pending_diff, completed_at_ms, count_year)
                 
                 # 전체 페이지 완료 시 Pin 업데이트
                 if self.all_pages_checked(difficulty):
@@ -1492,12 +1519,14 @@ class ArcaeaOnline:
                     self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Saved %1 records."), len(score_inserts)))
                     self.notify_data_changed()
                 else:
-                    if len(count_updates) > 0 or had_pending:
+                    if len(count_updates) > 0 or len(pending_counts) > 0 or had_pending:
                         self.notify_data_changed()
 
                     self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "No new records."))
                     
             except Exception as e:
+                # 예외를 여기서 삼키므로, 되돌리지 않으면 바깥 with conn이 일부만 저장된 내용을 커밋한다.
+                conn.rollback()
                 self._pin_notify_pending = False
                 self.log(f"Save failed: {e}")
                 import traceback
@@ -1730,8 +1759,33 @@ class ArcaeaOnline:
             self.save_pin_id(difficulty, c_id, cursor)
             return
 
-    def _prepare_inserts(self, cursor: sqlite3.Cursor, 
-                          items: list, difficulty: int) -> tuple[list, list]:
+    def _page_evidence(self, cursor: sqlite3.Cursor, items: list,
+                       window: BoundaryWindow) -> list[ChartEvidence]:
+        """페이지의 각 채보를 DB의 이전 해 값과 나란히 놓는다 (리셋 전후 판정용)."""
+        previous_year = window.year - 1
+        previous_year_start = window_of_year(previous_year).hold_end
+        charts = []
+        for item in items:
+            song_id, diff_val = item.get('song_id'), item.get('difficulty')
+            # play_count는 계정을 구분하지 않고, 작년 경계에 다른 해 값이 들어갔을 수 있다.
+            # 같은 계정의 스코어뿐이고 그 뒤에 친 스코어가 있을 때만 이전 해 값을 믿는다.
+            cursor.execute(
+                '''SELECT COUNT(*), SUM(user_id IS ?), MAX(time_played)
+                   FROM scores WHERE arcaea_id = ? AND difficulty = ?''',
+                (item.get('user_id'), song_id, diff_val)
+            )
+            total, same_user, last_played = cursor.fetchone()
+            charts.append(ChartEvidence(
+                time_played=item.get('time_played') or 0,
+                server_count=item.get('yearly_play_count'),
+                has_count_field='yearly_play_count' in item,
+                prev_count=self._play_count_repo.get_yearly_count(cursor, song_id, diff_val, previous_year) or 0,
+                comparable=bool(total) and same_user == total and (last_played or 0) >= previous_year_start,
+            ))
+        return charts
+
+    def _prepare_inserts(self, cursor: sqlite3.Cursor, items: list, difficulty: int,
+                          observation: Observation) -> tuple[list, list, list[PendingCount]]:
         """
         INSERT할 스코어 및 플레이카운트 데이터를 준비합니다.
         
@@ -1739,13 +1793,17 @@ class ArcaeaOnline:
             cursor: user_scores.db 커서
             items: 스코어 아이템 리스트
             difficulty: 난이도
+            observation: 이 페이지의 응답을 받은 시각
             
         Returns:
-            (score_inserts, count_updates) 튜플
+            (score_inserts, count_updates, pending_counts) 튜플.
+            연간 리셋 무렵의 값은 count_updates 대신 pending_counts로 가고 settle_pending이 연도를 정한다.
         """
         score_inserts = []
         count_updates = []
-        current_year = datetime.now(timezone.utc).year
+        pending_counts = []
+        current_year = utc_year(observation.at)
+        observed_window = window_at(observation.at)
 
         for item in items:
             diff_val = item.get('difficulty')
@@ -1770,19 +1828,34 @@ class ArcaeaOnline:
                 if self.play_count_mode:
                     yearly_play_count = item.get('yearly_play_count') or 0
                     if yearly_play_count > 0:
-                        count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
+                        if observed_window:
+                            pending_counts.append(PendingCount(
+                                ao_song_id, diff_val, observed_window.year, observation.at,
+                                observation.exact, yearly_play_count, None))
+                        else:
+                            count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
                 continue
 
             yearly_play_index = 0
             yearly_play_count = item.get('yearly_play_count') or 0
 
-            # 현재 연도 플레이 카운트 업데이트 (스코어 연도와 무관)
-            if yearly_play_count > 0:
-                count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
+            score_year = utc_year(time_played)
+            window = observed_window or window_at(time_played)
+            # 경계보다 앞선 해에 친 것이 분명한 스코어는 순번을 바로 정하고, 서버 값만 보류한다.
+            index_pending = window is not None and score_year >= window.year - 1
 
-            score_year = datetime.fromtimestamp(time_played / 1000, tz=timezone.utc).year
+            if window is None:
+                # 현재 연도 플레이 카운트 업데이트 (스코어 연도와 무관)
+                if yearly_play_count > 0:
+                    count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
+            elif index_pending or yearly_play_count > 0:
+                pending_counts.append(PendingCount(
+                    ao_song_id, diff_val, window.year, observation.at, observation.exact,
+                    yearly_play_count, time_played if index_pending else None))
 
-            if score_year == current_year:
+            if index_pending:
+                pass  # 순번 0으로 넣고 settle_pending이 채운다
+            elif score_year == current_year:
                 yearly_play_index = yearly_play_count
             else:
                 # 과거 스코어 → DB에서 해당 연도 카운트 조회 후 +1
@@ -1816,7 +1889,7 @@ class ArcaeaOnline:
             )
             score_inserts.append(row)
 
-        return score_inserts, count_updates
+        return score_inserts, count_updates, pending_counts
 
     def save_thumbnails(self, user_scores_data: list, difficulty: int):
         """

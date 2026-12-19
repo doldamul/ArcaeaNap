@@ -1549,7 +1549,7 @@ Window {
                                             y: -10
 
                                             contentItem: Text {
-                                                text: qsTr("Arcaea Online resets 'Yearly Play Count' data annually on Jan 1st (00:00 GMT).\n\n") +
+                                                text: qsTr("Arcaea Online resets 'Yearly Play Count' data annually around Jan 1st.\n\n") +
                                                       qsTr("Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.\n") +
                                                       qsTr("This is useful for archiving your complete yearly statistics before the reset.")
                                                 font.pixelSize: 12

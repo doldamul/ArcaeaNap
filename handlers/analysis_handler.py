@@ -8,6 +8,7 @@ from utils.configuration import config, get_cache_dir
 from PyQt6.QtCore import QObject, pyqtSlot, pyqtSignal, QVariant, QUrl, QCoreApplication
 from utils.web_arcaeaonline import ArcaeaOnline
 from repositories.score_repository import PinRepository, CountModeCompletionRepository, PlayCountRepository
+from services.year_boundary import current_count_year
 from services.write_conflict_guard import detect_recent_external_activity
 
 
@@ -258,17 +259,19 @@ class AnalysisHandler(QObject):
                 return {}
             conn = sqlite3.connect(db_path)
             try:
-                latest = CountModeCompletionRepository().latest_by_difficulty(conn.cursor())
+                cursor = conn.cursor()
+                latest = CountModeCompletionRepository().latest_by_difficulty(cursor)
+                now = _now()
+                count_year = current_count_year(cursor, int(now.timestamp() * 1000))
             finally:
                 conn.close()
-            now = _now()
             result = {}
-            for diff, ts in latest.items():
+            for diff, (ts, year) in latest.items():
                 completed = datetime.fromtimestamp(ts / 1000)
                 result[str(diff)] = {
                     "date": _format_timestamp(ts),
                     "ago": self._ago_text(completed, now),
-                    "thisYear": completed.year == now.year,
+                    "thisYear": year == count_year,
                 }
             return result
         except Exception as e:
@@ -284,8 +287,9 @@ class AnalysisHandler(QObject):
                 return 0
             conn = sqlite3.connect(db_path)
             try:
-                return PlayCountRepository().get_yearly_count(
-                    conn.cursor(), arcaea_id, difficulty, _now().year)
+                cursor = conn.cursor()
+                year = current_count_year(cursor, int(_now().timestamp() * 1000))
+                return PlayCountRepository().get_yearly_count(cursor, arcaea_id, difficulty, year)
             finally:
                 conn.close()
         except Exception as e:

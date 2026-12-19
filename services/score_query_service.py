@@ -6,13 +6,13 @@ score_repository.py(개별 레코드 CRUD)와 구분되는 읽기 전용 집계 
 """
 import os
 import sqlite3
-from datetime import datetime
 
 from models.constants import (
     DIFFICULTY_CODE_TO_INT, DIFFICULTY_NAMES,
     ALL_DIFFICULTIES
 )
 from repositories.song_repository import get_db_path
+from services.year_boundary import current_count_year
 
 
 def _get_scores_db_path(cache_path: str) -> str:
@@ -239,7 +239,7 @@ def get_play_counts(cache_path: str):
 
 def get_this_year_play_counts(cache_path: str):
     """
-    Fetches play count for the current year for each (arcaea_id, difficulty).
+    Fetches play count for the year the server is counting (see year_boundary) per (arcaea_id, difficulty).
 
     Args:
         cache_path: 데이터 디렉토리 경로
@@ -254,7 +254,7 @@ def get_this_year_play_counts(cache_path: str):
     conn = sqlite3.connect(scores_db_path)
     try:
         cursor = conn.cursor()
-        current_year = datetime.now().year
+        current_year = current_count_year(cursor)
 
         cursor.execute("""
             SELECT arcaea_id, difficulty, yearly_play_count

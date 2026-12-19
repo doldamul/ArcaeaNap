@@ -1399,9 +1399,6 @@ class PackService:
         most_played_heap.sort(key=lambda item: (item[0], item[1]), reverse=True)
         most_played_list = [item[2] for item in most_played_heap]
 
-        from datetime import datetime
-        current_year = datetime.now().year
-
         return {
             'id': pack_id,
             'name': pack_name,
@@ -1431,7 +1428,6 @@ class PackService:
             'this_year_play_time_share': this_year_play_time_share,
             'most_played_song_title': most_played_song_title,
             'most_played_song_count': most_played_song_count,
-            'current_year': current_year,
             'frame_count': frame_count,
             'max_count': max_count,
             'top_score_below_max': top_score_below_max,

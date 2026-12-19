@@ -5,7 +5,6 @@ Provides clean separation of DB queries from business logic.
 """
 import sqlite3
 import time
-from datetime import datetime
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Optional
@@ -217,6 +216,16 @@ class PlayCountRepository:
             VALUES (?, ?, ?, ?)
             ON CONFLICT(arcaea_id, difficulty, year) DO UPDATE SET yearly_play_count = ?
         ''', updates)
+
+    def upsert_max(self, cursor: sqlite3.Cursor,
+                   arcaea_id: str, difficulty: int, year: int, count: int) -> None:
+        """플레이 카운트를 올리기만 한다. 저장된 값이 더 크면 그대로 둔다."""
+        cursor.execute('''
+            INSERT INTO play_count (arcaea_id, difficulty, year, yearly_play_count)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(arcaea_id, difficulty, year) DO UPDATE SET
+                yearly_play_count = MAX(COALESCE(yearly_play_count, 0), excluded.yearly_play_count)
+        ''', (arcaea_id, difficulty, year, count))
 
 
 class PinRepository:
@@ -514,9 +523,8 @@ class CountModeCompletionRepository:
         )
         return cursor.fetchone() is not None
 
-    def record(self, cursor: sqlite3.Cursor, difficulty: int, completed_at_ms: int) -> None:
-        """난이도 완료를 기록한다. year는 completed_at_ms의 로컬 연도, 같은 해는 덮어쓴다."""
-        year = datetime.fromtimestamp(completed_at_ms / 1000).year
+    def record(self, cursor: sqlite3.Cursor, difficulty: int, completed_at_ms: int, year: int) -> None:
+        """난이도 완료를 기록한다. year는 횟수가 속한 해(current_count_year), 같은 해는 덮어쓴다."""
         if not self._has_table(cursor):
             self.ensure_table(cursor)
         cursor.execute(
@@ -538,11 +546,12 @@ class CountModeCompletionRepository:
             result.setdefault(year, {})[difficulty] = completed_at
         return result
 
-    def latest_by_difficulty(self, cursor: sqlite3.Cursor) -> dict[int, int]:
-        """난이도별 가장 최근 completed_at_ms"""
+    def latest_by_difficulty(self, cursor: sqlite3.Cursor) -> dict[int, tuple[int, int]]:
+        """난이도별 가장 최근 완료의 (completed_at_ms, year)"""
         if not self._has_table(cursor):
             return {}
         cursor.execute(
-            'SELECT difficulty, MAX(completed_at) FROM count_mode_completion GROUP BY difficulty'
+            # SQLite takes the bare column (year) from the row holding MAX().
+            'SELECT difficulty, MAX(completed_at), year FROM count_mode_completion GROUP BY difficulty'
         )
-        return {d: t for d, t in cursor.fetchall()}
+        return {d: (t, y) for d, t, y in cursor.fetchall()}
