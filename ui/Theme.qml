@@ -49,6 +49,164 @@ QtObject {
     property color accent: isDarkMode ? "#B388FF" : "#6A0DAD"
     property color accentHover: isDarkMode ? "#D1B3FF" : "#9D70C9"
 
+    // Recap December highlight surface (H1: soft winter frost tint + falling dot snow inside)
+    property color recapFrostBgStart: isDarkMode ? "#2B2340" : "#F6F3FF"
+    property color recapFrostBgEnd: isDarkMode ? "#222B3B" : "#EEF6FC"
+    property color recapFrostBorder: isDarkMode ? "#695899" : "#C4B5E8"
+    property color recapFrostSnow: isDarkMode ? "#FFFFFF" : "#8E9AD0"
+
+    // Title-bar Recap capsule medal (M3: deep winter night in dark, twilight indigo-violet in light)
+    property color recapMedalBg0: isDarkMode ? "#2A2046" : "#4B3580"
+    property color recapMedalBgMid: isDarkMode ? "#1D1838" : "#312B68"
+    property color recapMedalBgEnd: isDarkMode ? "#1B2A44" : "#25406B"
+    property color recapMedalDawn: isDarkMode ? alpha("#7FD6E8", 0.45) : alpha("#8CDEF0", 0.52)
+    property color recapMedalDawnClear: isDarkMode ? alpha("#7FD6E8", 0.0) : alpha("#8CDEF0", 0.0)
+    property color recapMedalRimStart: "#FFFFFF"
+    property color recapMedalRimEnd: isDarkMode ? "#9CC7EE" : "#A9D2F7"
+    property color recapMedalShadow: isDarkMode ? alpha("#000000", 0.45) : alpha("#4B3580", 0.28)
+    property color recapMedalYearText: "#C8E6FF"
+    property color recapMedalLabelText: "#F5FAFF"
+
+    // Recap slides: fixed "Twilight Aurora" palette (Recap_Spec section 4, BG2). Slides are
+    // shared as images, so these do not follow the app theme.
+    readonly property color recapBg0: "#392969"
+    readonly property color recapBg38: "#241E4C"
+    readonly property color recapBg70: "#1B2446"
+    readonly property color recapBg100: "#183452"
+    readonly property color recapVeilTop: alpha("#B388FF", 0.10)
+    readonly property color recapVeilBottom: alpha("#6A0DAD", 0.10)
+    readonly property color recapAuroraViolet0: alpha("#9C78FF", 0.34)
+    readonly property color recapAuroraVioletMid: alpha("#7252D8", 0.11)
+    readonly property color recapAuroraVioletClear: alpha("#7252D8", 0.0)
+    readonly property color recapAuroraCyan0: alpha("#76D6EC", 0.38)
+    readonly property color recapAuroraCyanMid: alpha("#489ED6", 0.12)
+    readonly property color recapAuroraCyanClear: alpha("#489ED6", 0.0)
+    readonly property color recapAuroraRibbonA: alpha("#A8D2F8", 0.10)
+    readonly property color recapAuroraRibbonB: alpha("#B388FF", 0.11)
+    // Recap cover (C1-B + C1-A period)
+    readonly property color recapCoverKicker: "#C4DBFF"
+    readonly property color recapCoverHalo0: alpha("#9CD6FF", 0.34)
+    readonly property color recapCoverHaloMid: alpha("#B388FF", 0.12)
+    readonly property color recapCoverHaloClear: alpha("#B388FF", 0.0)
+    readonly property color recapCoverYearGlow: alpha("#7FD6E8", 0.24)
+    readonly property color recapCoverYearGlowClear: alpha("#7FD6E8", 0.0)
+    readonly property color recapCoverYearText: "#E6F4FF"
+    readonly property color recapCoverDivider: alpha("#C8E6FF", 0.78)
+    readonly property color recapCoverPillBg: alpha("#FFFFFF", 0.09)
+    readonly property color recapCoverPillBorder: alpha("#C8E6FF", 0.24)
+    readonly property color recapCoverPillText: "#D6ECFF"
+    readonly property color recapCoverStatSep: alpha("#C8E6FF", 0.28)
+    readonly property color recapCoverStatLabel: alpha("#D6ECFF", 0.60)
+    readonly property color recapCoverPeriod: alpha("#C8E6FF", 0.54)
+    readonly property color recapCoverIceTop: alpha("#E9F6FF", 0.85)
+    readonly property color recapCoverIceMid: alpha("#9CC7EE", 0.38)
+    readonly property color recapCoverIceClear: alpha("#9CC7EE", 0.0)
+    readonly property color recapCoverIceRim: alpha("#DDF0FF", 0.85)
+    // Recap footer small monochrome/frosted vector app glyph (T2)
+    readonly property color recapFooterIconBg: alpha("#D2E8FF", 0.13)
+    readonly property color recapFooterIconTopGlow: alpha("#DCF2FF", 0.22)
+    readonly property color recapFooterIconTopGlowClear: alpha("#DCF2FF", 0.0)
+    readonly property color recapFooterIconRim: alpha("#DEEEFF", 0.56)
+    readonly property color recapFooterIconRing: alpha("#F4F8FF", 0.66)
+    readonly property color recapFooterIconChev0: alpha("#D8ECFF", 0.46)
+    readonly property color recapFooterIconChev1: alpha("#C4E0FF", 0.34)
+    readonly property color recapFooterIconChev2: alpha("#B4D6FF", 0.24)
+    // Full-bleed Recap window overlay controls (fixed over Winter Night slide)
+    readonly property color recapProgressBg: alpha("#FFFFFF", 0.26)
+    readonly property color recapProgressHover: alpha("#FFFFFF", 0.72)
+    readonly property color recapProgressActive: "#D5B8FF"
+    readonly property color recapOverlayScrim: alpha("#0E0A1C", 0.72)
+    readonly property color recapOverlayText: alpha("#F4F2FF", 0.90)
+    readonly property color recapSaveIdleIcon: alpha("#F4F2FF", 0.36)
+    readonly property color recapSaveHoverIcon: alpha("#F4EEFF", 0.82)
+    readonly property color recapSaveHoverBg: alpha("#B388FF", 0.24)
+    readonly property color recapSaveHoverBorder: alpha("#D5B8FF", 0.46)
+    readonly property color recapSaveActiveBg: alpha("#B388FF", 0.42)
+    readonly property color recapSaveActiveBorder: alpha("#D5B8FF", 0.72)
+    readonly property color recapCheckBorder: alpha("#D5B8FF", 0.72)
+    readonly property color recapCheckFill: "#B388FF"
+    readonly property color recapCheckGlyph: "#1A1033"
+    readonly property color recapSongDimTop: alpha("#141026", 0.20)
+    readonly property color recapSongDimBottom: alpha("#141026", 0.65)
+    readonly property color recapText: "#F4EEFF"
+    readonly property color recapTextMuted: alpha("#F4EEFF", 0.70)
+    readonly property color recapTextFaint: alpha("#F4EEFF", 0.50)
+    readonly property color recapTextStrong: alpha("#F4EEFF", 0.85)
+    readonly property color recapYear: "#EDE3FF"
+    readonly property color recapKicker: "#D1B3FF"
+    readonly property color recapHero: "#E6D6FF"
+    // Chart bars: a faint fill with an outline, so that the translucency reads as such.
+    readonly property real recapBarFillAlpha: 0.28
+    readonly property real recapBarLineAlpha: 0.85
+    function recapBarFill(c) { return alpha(c, recapBarFillAlpha) }
+    function recapBarLine(c) { return alpha(c, recapBarLineAlpha) }
+    readonly property color recapBarPeakFill: alpha("#D1B3FF", 0.45)
+    readonly property color recapBarPeakLine: alpha("#D1B3FF", 0.95)
+    readonly property color recapBarNeutralFill: alpha("#FFFFFF", 0.10)
+    readonly property color recapBarNeutralLine: alpha("#FFFFFF", 0.40)
+    // Calendar days by update count, faint to strong.
+    readonly property var recapCalendarLevels: [alpha("#D1B3FF", 0.28), alpha("#D1B3FF", 0.48),
+                                                alpha("#D1B3FF", 0.70), alpha("#D1B3FF", 0.95)]
+    readonly property color recapTileBg: alpha("#FFFFFF", 0.08)
+    readonly property color recapTileBorder: alpha("#FFFFFF", 0.14)
+    readonly property color recapBadgeBg: alpha("#D1B3FF", 0.18)
+    readonly property color recapBadgeBorder: alpha("#D1B3FF", 0.40)
+    readonly property color recapJacketFallback: "#3E3CA8"
+    readonly property color recapJacketShadow: alpha("#000000", 0.45)
+    readonly property color recapSnow: "#F0E8FF"
+    // Difficulty colours on the dark slide (the dark-theme values, fixed).
+    readonly property color recapDiffPst: "#40B8F0"
+    readonly property color recapDiffPrs: "#70D870"
+    readonly property color recapDiffFtr: "#B888FF"
+    readonly property color recapDiffByd: "#F06060"
+    readonly property color recapDiffEtr: "#A0A0A0"
+    readonly property color recapDiffIns: "#8F8BFF"
+    readonly property color recapBarTrack: alpha("#FFFFFF", 0.08)
+    readonly property color recapPackHeroBg: alpha("#D1B3FF", 0.13)
+    readonly property color recapPackHeroBorder: alpha("#D1B3FF", 0.34)
+    readonly property color recapRankBadgeBg: alpha("#FFFFFF", 0.12)
+    // Level-range color stops (aligned with StatisticsFilterPopup Level Range).
+    readonly property color recapLevelPst: "#00A0E9"
+    readonly property color recapLevelPrs: "#50C050"
+    readonly property color recapLevelPrsDark: "#409A40"
+    readonly property color recapLevelFtrLight: "#B888FF"
+    readonly property color recapLevelFtr: "#A060FF"
+    readonly property color recapLevelByd: "#E04040"
+    function recapDiffColor(diff) {
+        var d = Number(diff)
+        if (d === 0) return recapDiffPst
+        if (d === 1) return recapDiffPrs
+        if (d === 2) return recapDiffFtr
+        if (d === 3) return recapDiffByd
+        if (d === 4) return recapDiffEtr
+        return recapTextFaint
+    }
+    function recapLevelColor(levelVal) {
+        var s = String(levelVal || "").trim()
+        if (!s) return recapTextFaint
+        var plus = s.indexOf("+") >= 0
+        var n = parseFloat(s.replace("+", ""))
+        if (!isFinite(n)) return recapTextFaint
+        var lv = n + (plus ? 0.5 : 0.0)
+        if (lv <= 1) return recapLevelPst
+        if (lv <= 5) return mixColor(recapLevelPst, recapLevelPrs, (lv - 1) / 4)
+        if (lv <= 7) return mixColor(recapLevelPrs, recapLevelPrsDark, (lv - 5) / 2)
+        if (lv <= 8) return mixColor(recapLevelPrsDark, recapLevelFtrLight, lv - 7)
+        if (lv <= 10) return mixColor(recapLevelFtrLight, recapLevelFtr, (lv - 8) / 2)
+        if (lv <= 12) return mixColor(recapLevelFtr, recapLevelByd, (lv - 10) / 2)
+        return recapLevelByd
+    }
+    function recapPackAccent(hexColor) {
+        if (!hexColor) return recapKicker
+        try {
+            var hsl = _hsl(hexColor)
+            if (hsl.s < 0.08) return Qt.hsla(0, 0, Math.max(0.72, hsl.l), 1.0)
+            return Qt.hsla(hsl.h, Math.min(Math.max(hsl.s, 0.48), 0.78), Math.max(0.68, Math.min(0.82, hsl.l)), 1.0)
+        } catch (e) {
+            return recapKicker
+        }
+    }
+
     // Device pixel ratio of the main window's screen, set by main.qml; read by UiIcon.
     property real screenDpr: 1
 

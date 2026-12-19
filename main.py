@@ -242,6 +242,7 @@ def main():
     from handlers.settings_handler import SettingsHandler
     from handlers.theme_handler import ThemeHandler
     from handlers.update_handler import UpdateHandler
+    from handlers.recap_handler import RecapHandler
     from services.about_service import build_about_context
     from utils.native_frame_windows import NativeTitleBarController
     from utils.native_frame_mac import MacWindowController
@@ -280,10 +281,12 @@ def main():
     main_bridge = NativeTitleBarController() if uses_app_window_title_bar else MacWindowController()
     about_bridge = NativeTitleBarController() if uses_app_window_title_bar else MacWindowController()
     settings_bridge = NativeTitleBarController() if uses_app_window_title_bar else MacWindowController()
+    recap_bridge = NativeTitleBarController() if uses_app_window_title_bar else MacWindowController()
 
     engine.rootContext().setContextProperty("mainNativeBridge", main_bridge)
     engine.rootContext().setContextProperty("aboutNativeBridge", about_bridge)
     engine.rootContext().setContextProperty("settingsNativeBridge", settings_bridge)
+    engine.rootContext().setContextProperty("recapNativeBridge", recap_bridge)
 
     for key, value in qml_font_context.items():
         engine.rootContext().setContextProperty(key, value)
@@ -339,6 +342,14 @@ def main():
 
     update_handler = UpdateHandler()
     engine.rootContext().setContextProperty("updateHandler", update_handler)
+
+    recap_handler = RecapHandler()
+    recap_handler.set_b50_floor_provider(statistics_handler._service.get_b50_floor_potential)
+    engine.rootContext().setContextProperty("recapHandler", recap_handler)
+    recap_handler.refresh()
+    analysis_handler.progressChanged.connect(recap_handler.refresh)
+    analysis_handler.dataUpdated.connect(recap_handler.refresh)
+    settings_handler.arcaeaOnlineConnectionChanged.connect(recap_handler.refresh)
 
     # Refresh profile when Arcaea Online connection changes
     settings_handler.arcaeaOnlineConnectionChanged.connect(profile_handler.refreshProfile)

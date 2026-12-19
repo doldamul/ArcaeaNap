@@ -5,10 +5,14 @@ import sqlite3
 import threading
 from datetime import datetime
 from utils.configuration import config, get_cache_dir
-from PyQt6.QtCore import QObject, pyqtSlot, pyqtSignal, QVariant, QUrl
+from PyQt6.QtCore import QObject, pyqtSlot, pyqtSignal, QVariant, QUrl, QCoreApplication
 from utils.web_arcaeaonline import ArcaeaOnline
-from repositories.score_repository import PinRepository
+from repositories.score_repository import PinRepository, CountModeCompletionRepository, PlayCountRepository
 from services.write_conflict_guard import detect_recent_external_activity
+
+
+def _now() -> datetime:
+    return datetime.now()
 
 
 def _format_timestamp(ts) -> str:
@@ -225,8 +229,68 @@ class AnalysisHandler(QObject):
             checked = len(cm.checked_pages.get(diff, set()))
             total = cm.total_pages.get(diff)
             completed = diff in cm.completed
-            result[str(diff)] = {"checked": checked, "total": total, "completed": completed}
+            result[str(diff)] = {
+                "checked": checked, "total": total, "completed": completed,
+                "lastUpdatedId": cm.last_updated.get(diff, ""),
+                "justCompleted": diff in cm.just_completed,
+                "current": cm.current == diff,
+            }
         return result
+
+    @staticmethod
+    def _ago_text(completed: datetime, now: datetime) -> str:
+        if completed.year < now.year:
+            return QCoreApplication.translate("AnalysisHandler", "Last year")
+        days = (now.date() - completed.date()).days
+        if days <= 0:
+            return QCoreApplication.translate("AnalysisHandler", "Today")
+        return QCoreApplication.translate("AnalysisHandler", "%n day(s) ago", "", days)
+
+    @pyqtSlot(result='QVariant')
+    def getCountModeCompletions(self):
+        """난이도별 최근 플레이 횟수 분석 완료 기록.
+        {str(diff): {"date": "YYYY-MM-DD HH:MM", "ago": str, "thisYear": bool}}; 기록 없는 난이도는 키 없음."""
+        if not self.analyzer:
+            return {}
+        try:
+            db_path = os.path.join(get_cache_dir(), 'user_scores.db')
+            if not os.path.exists(db_path):
+                return {}
+            conn = sqlite3.connect(db_path)
+            try:
+                latest = CountModeCompletionRepository().latest_by_difficulty(conn.cursor())
+            finally:
+                conn.close()
+            now = _now()
+            result = {}
+            for diff, ts in latest.items():
+                completed = datetime.fromtimestamp(ts / 1000)
+                result[str(diff)] = {
+                    "date": _format_timestamp(ts),
+                    "ago": self._ago_text(completed, now),
+                    "thisYear": completed.year == now.year,
+                }
+            return result
+        except Exception as e:
+            print(f"Error in getCountModeCompletions: {e}")
+            return {}
+
+    @pyqtSlot(str, int, result=int)
+    def getYearlyPlayCount(self, arcaea_id, difficulty):
+        """올해 해당 채보의 play_count (툴팁용). 없으면 0."""
+        try:
+            db_path = os.path.join(get_cache_dir(), 'user_scores.db')
+            if not os.path.exists(db_path):
+                return 0
+            conn = sqlite3.connect(db_path)
+            try:
+                return PlayCountRepository().get_yearly_count(
+                    conn.cursor(), arcaea_id, difficulty, _now().year)
+            finally:
+                conn.close()
+        except Exception as e:
+            print(f"Error in getYearlyPlayCount: {e}")
+            return 0
 
     @pyqtSlot(result='QVariant')
     def getRandomThumbnails(self):

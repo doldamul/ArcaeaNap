@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Dialogs
@@ -1435,100 +1436,180 @@ Window {
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderSubtle }
 
-                    // Analyze Mode Toggle
-                    RowLayout {
+                    // Analyze Mode Toggle (S1: rounded sub-card with rotating G2 gradient border in December)
+                    Item {
+                        id: playCountSettingRow
+                        objectName: "playCountSettingRow"
                         Layout.fillWidth: true
-                        
-                        ColumnLayout {
-                            spacing: 4
-                            
-                            RowLayout {
-                                spacing: 6
-                                Text { 
-                                    text: qsTr("Play Count Analyze Mode")
-                                    font.bold: true
-                                    color: Theme.textPrimary 
-                                }
-                                
-                                UiIcon {
-                                    name: "info"
-                                    size: 14
-                                    color: helpMouse.containsMouse ? Theme.accent : Theme.textLight
-                                    
-                                    MouseArea {
-                                        id: helpMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                    }
-                                    
-                                    Basic.ToolTip {
-                                        visible: helpMouse.containsMouse
-                                        delay: 100
-                                        timeout: -1 // 무기한 표시 (마우스가 떠나면 visible에 의해 사라짐)
-                                        x: parent.width + 10
-                                        y: -10
-                                        
-                                        contentItem: Text {
-                                            text: qsTr("Arcaea Online resets 'Yearly Play Count' data annually on Jan 1st (00:00 GMT).\n\n") +
-                                                  qsTr("Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.\n") +
-                                                  qsTr("This is useful for archiving your complete yearly statistics before the reset.")
-                                            font.pixelSize: 12
-                                            color: Theme.bgCard
-                                            wrapMode: Text.WordWrap
-                                        }
-                                        
-                                        background: Rectangle {
-                                            color: Theme.textPrimary
-                                            radius: 6
-                                            opacity: 0.95
-                                        }
-                                        
-                                        width: 350
-                                    }
-                                }
+                        z: 20
+                        property bool promoActive: typeof recapHandler !== "undefined" && recapHandler
+                            ? recapHandler.promoVisible : false
+                        property bool recapUnlocked: typeof recapHandler !== "undefined" && recapHandler
+                            ? recapHandler.available : false
+                        readonly property bool highlightActive: promoActive || recapUnlocked
+                        property bool hovered: playCountSettingHover.hovered
+                        readonly property bool hintShown: highlightActive && hovered
+                        implicitHeight: playCountRowHeader.implicitHeight + (highlightActive ? 20 : 0)
+
+                        // Hover-only hint sliding out from BEHIND the sub-card upward without expanding the ScrollView.
+                        // Drawn at z: -1 (behind RecapPromoBorder at z: 0) while the row itself sits at z: 20 above
+                        // the sibling divider above. A borderless soft-blurred backdrop sits strictly behind the text
+                        // so only the divider right behind the letters fades out softly toward the edges.
+                        Item {
+                            id: settingsRecapPromoHintWrap
+                            objectName: "settingsRecapPromoHintWrap"
+                            z: -1
+                            x: 12
+                            width: Math.min(parent.width - 24, settingsRecapPromoHint.implicitWidth)
+                            height: settingsRecapPromoHint.implicitHeight
+                            y: playCountSettingRow.hintShown ? (-height - 6) : 0
+                            opacity: playCountSettingRow.hintShown ? 1 : 0
+                            visible: opacity > 0
+
+                            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                            RectangularShadow {
+                                anchors.fill: settingsRecapPromoHint
+                                anchors.leftMargin: -6
+                                anchors.rightMargin: -6
+                                anchors.topMargin: -2
+                                anchors.bottomMargin: -2
+                                radius: height / 2
+                                blur: 14
+                                spread: 0
+                                color: Theme.alpha(Theme.bgCard, 0.92)
+                            }
+
+                            Text {
+                                id: settingsRecapPromoHint
+                                objectName: "settingsRecapPromoHint"
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                                color: Theme.accent
+                                text: playCountSettingRow.recapUnlocked
+                                    ? qsTr("Save this year's play counts before the annual reset")
+                                    : qsTr("Analyze play counts to view your %1 Recap").arg(new Date().getFullYear())
                             }
                         }
 
-                        Item { Layout.fillWidth: true }
-                        
-                        Item {
-                            id: analyzeToggle
-                            width: 48; height: 26
-                            Layout.alignment: Qt.AlignRight
-                            property bool checked: settingsHandler ? settingsHandler.getAnalyzeModeEnabled() : false
+                        RecapPromoBorder {
+                            objectName: "settingsRecapPromoBorder"
+                            z: 0
+                            anchors.fill: parent
+                            active: playCountSettingRow.highlightActive
+                            visible: active
+                            radius: 12
+                            borderWidth: 1.5
+                            innerColor: Theme.bgCard
+                        }
 
-                            Connections {
-                                target: settingsHandler
-                                function onAnalyzeModeChanged(enabled) {
-                                    analyzeToggle.checked = enabled
+                        HoverHandler {
+                            id: playCountSettingHover
+                        }
+
+                        RowLayout {
+                            id: playCountRowHeader
+                            z: 1
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: playCountSettingRow.highlightActive ? 12 : 0
+                            anchors.rightMargin: playCountSettingRow.highlightActive ? 12 : 0
+
+                            ColumnLayout {
+                                spacing: 4
+
+                                RowLayout {
+                                    spacing: 6
+                                    Text {
+                                        text: qsTr("Play Count Analyze Mode")
+                                        font.bold: true
+                                        color: Theme.textPrimary
+                                    }
+
+                                    UiIcon {
+                                        name: "info"
+                                        size: 14
+                                        color: helpMouse.containsMouse ? Theme.accent : Theme.textLight
+
+                                        MouseArea {
+                                            id: helpMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                        }
+
+                                        Basic.ToolTip {
+                                            visible: helpMouse.containsMouse
+                                            delay: 100
+                                            timeout: -1 // 무기한 표시 (마우스가 떠나면 visible에 의해 사라짐)
+                                            x: parent.width + 10
+                                            y: -10
+
+                                            contentItem: Text {
+                                                text: qsTr("Arcaea Online resets 'Yearly Play Count' data annually on Jan 1st (00:00 GMT).\n\n") +
+                                                      qsTr("Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.\n") +
+                                                      qsTr("This is useful for archiving your complete yearly statistics before the reset.")
+                                                font.pixelSize: 12
+                                                color: Theme.bgCard
+                                                wrapMode: Text.WordWrap
+                                            }
+
+                                            background: Rectangle {
+                                                color: Theme.textPrimary
+                                                radius: 6
+                                                opacity: 0.95
+                                            }
+
+                                            width: 350
+                                        }
+                                    }
                                 }
                             }
 
-                            Rectangle {
-                                id: toggleTrack
-                                anchors.fill: parent
-                                radius: 13
-                                color: analyzeToggle.checked ? Theme.accent : Theme.borderCard
-                                border.color: analyzeToggle.checked ? Theme.accent : Theme.toggleBorderOff
-                                Behavior on color { ColorAnimation { duration: 200 } }
-                                Behavior on border.color { ColorAnimation { duration: 200 } }
+                            Item { Layout.fillWidth: true }
+
+                            Item {
+                                id: analyzeToggle
+                                width: 48; height: 26
+                                Layout.alignment: Qt.AlignRight
+                                property bool checked: settingsHandler ? settingsHandler.getAnalyzeModeEnabled() : false
+
+                                Connections {
+                                    target: settingsHandler
+                                    function onAnalyzeModeChanged(enabled) {
+                                        analyzeToggle.checked = enabled
+                                    }
+                                }
 
                                 Rectangle {
-                                    width: 22; height: 22; radius: 11
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: analyzeToggle.checked ? parent.width - width - 2 : 2
-                                    color: Theme.bgCard
-                                    
-                                    Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.InOutCubic } }
-                                }
-                            }
+                                    id: toggleTrack
+                                    anchors.fill: parent
+                                    radius: 13
+                                    color: analyzeToggle.checked ? Theme.accent : Theme.borderCard
+                                    border.color: analyzeToggle.checked ? Theme.accent : Theme.toggleBorderOff
+                                    Behavior on color { ColorAnimation { duration: 200 } }
+                                    Behavior on border.color { ColorAnimation { duration: 200 } }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    analyzeToggle.checked = !analyzeToggle.checked
-                                    if (settingsHandler) settingsHandler.setAnalyzeModeEnabled(analyzeToggle.checked)
+                                    Rectangle {
+                                        width: 22; height: 22; radius: 11
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        x: analyzeToggle.checked ? parent.width - width - 2 : 2
+                                        color: Theme.bgCard
+
+                                        Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.InOutCubic } }
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        analyzeToggle.checked = !analyzeToggle.checked
+                                        if (settingsHandler) settingsHandler.setAnalyzeModeEnabled(analyzeToggle.checked)
+                                    }
                                 }
                             }
                         }

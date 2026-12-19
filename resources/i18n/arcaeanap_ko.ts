@@ -10,9 +10,27 @@
     </message>
 </context>
 <context>
+    <name>AnalysisHandler</name>
+    <message>
+        <location filename="../../handlers/analysis_handler.py" line="+243"/>
+        <source>Last year</source>
+        <translation>작년</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Today</source>
+        <translation>오늘</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%n day(s) ago</source>
+        <translation>%n일 전</translation>
+    </message>
+</context>
+<context>
     <name>ArcaeaOnlineAnalyzer</name>
     <message>
-        <location filename="../../utils/web_arcaeaonline.py" line="+493"/>
+        <location filename="../../utils/web_arcaeaonline.py" line="+511"/>
         <source>Play Count Analyze Mode: ON</source>
         <translation>플레이 횟수 분석 모드: 켬</translation>
     </message>
@@ -27,7 +45,7 @@
         <translation>브라우저 초기화 중...</translation>
     </message>
     <message>
-        <location line="+119"/>
+        <location line="+124"/>
         <source>Waiting for first page data...</source>
         <translation>첫 페이지 데이터 대기 중...</translation>
     </message>
@@ -49,7 +67,7 @@
         <translation>사용자가 브라우저를 닫았습니다.</translation>
     </message>
     <message>
-        <location line="+340"/>
+        <location line="+342"/>
         <source>Loading saved login session...</source>
         <translation>저장된 로그인 세션 불러오는 중...</translation>
     </message>
@@ -99,12 +117,12 @@
         <translation>프로필 데이터가 업데이트되었습니다.</translation>
     </message>
     <message>
-        <location line="+115"/>
+        <location line="+136"/>
         <source>Synchronization status updated</source>
         <translation>동기화 상태가 업데이트되었습니다.</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+17"/>
         <source>Saved %1 records.</source>
         <translation>%1개 기록을 저장했습니다.</translation>
     </message>
@@ -350,7 +368,7 @@
 <context>
     <name>GridChartCard</name>
     <message>
-        <location filename="../../ui/GridChartCard.qml" line="+71"/>
+        <location filename="../../ui/GridChartCard.qml" line="+72"/>
         <source>Trap</source>
         <translation>숙제 제외</translation>
     </message>
@@ -365,7 +383,7 @@
         <translation>고난도 변속</translation>
     </message>
     <message>
-        <location line="+764"/>
+        <location line="+822"/>
         <source>Flagged in Consultant Sheet</source>
         <translation>컨설턴트 시트 마크</translation>
     </message>
@@ -621,7 +639,7 @@
 <context>
     <name>Months</name>
     <message>
-        <location filename="../../services/statistics_service.py" line="+39"/>
+        <location filename="../../services/statistics_service.py" line="+42"/>
         <source>Jan</source>
         <translation>1월</translation>
     </message>
@@ -744,8 +762,8 @@
 <context>
     <name>PackTopRecordsCard</name>
     <message>
-        <location filename="../../ui/PackTopRecordsCard.qml" line="+283"/>
-        <location line="+168"/>
+        <location filename="../../ui/PackTopRecordsCard.qml" line="+287"/>
+        <location line="+169"/>
         <source> plays</source>
         <translation>회</translation>
     </message>
@@ -759,9 +777,516 @@
     </message>
 </context>
 <context>
+    <name>RecapSlide</name>
+    <message>
+        <location filename="../../ui/RecapSlide.qml" line="+90"/>
+        <source>%1 h %2 min</source>
+        <translation>%1시간 %2분</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1 min</source>
+        <translation>%1분</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>%1h</source>
+        <translation>%1시간</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1m</source>
+        <translation>%1분</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>Midnight</source>
+        <translation>자정</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Noon</source>
+        <translation>정오</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 AM</source>
+        <translation>오전 %1시</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1 PM</source>
+        <translation>오후 %1시</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>%1 play</source>
+        <translation>%1회 플레이</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1 plays</source>
+        <translation>%1회 플레이</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>%1 record update</source>
+        <translation>%1회 기록 갱신</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1 record updates</source>
+        <translation>%1회 기록 갱신</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The Devotee</source>
+        <translation>한 우물 장인</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The Explorer</source>
+        <translation>탐험가</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The Challenger</source>
+        <translation>도전자</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The Polisher</source>
+        <translation>연마가</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The Night Owl</source>
+        <translation>올빼미</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The Sprinter</source>
+        <translation>몰아치기</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your player type</source>
+        <translation>플레이어 유형</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>You kept coming back to the same few charts.</source>
+        <translation>마음에 든 몇몇 채보를 꾸준히 파고들었어요.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>You roamed far and wide across the chart list.</source>
+        <translation>수많은 채보를 두루 넘나들며 폭넓게 즐겼어요.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>You spent your time on charts at the edge of your level.</source>
+        <translation>내 실력의 한계에 가까운 채보에 끊임없이 도전했어요.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>You polished charts below your level to near perfection.</source>
+        <translation>여유 있는 채보의 완성도를 끝까지 다듬었어요.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Your records came in while the world was asleep.</source>
+        <translation>모두가 잠든 깊은 밤에 기록이 쏟아졌어요.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>You played in bursts, all in on a few big days.</source>
+        <translation>며칠에 걸쳐 한꺼번에 몰입해 달렸어요.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Song of the year</source>
+        <translation>올해의 곡</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Chart of the year - Tenacity</source>
+        <translation>올해의 채보 - 집념 부문</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Chart of the year - Homework</source>
+        <translation>올해의 채보 - 숙제 부문</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Hardest first clear</source>
+        <translation>올해 가장 어려운 첫 클리어</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Your signature chart</source>
+        <translation>나를 대표하는 채보</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Footprints on the map</source>
+        <translation>발자취가 가장 많이 남은 곳</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The wall you climbed</source>
+        <translation>마침내 넘어선 벽</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>One step from PM</source>
+        <translation>PM까지 단 한 걸음</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>While the world slept</source>
+        <translation>세상이 잠든 시간에</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The chart you chased</source>
+        <translation>끝없이 쫓아간 채보</translation>
+    </message>
+    <message>
+        <location line="+1699"/>
+        <source>%1 record calendar</source>
+        <translation>%1년 기록 달력</translation>
+    </message>
+    <message>
+        <location line="+120"/>
+        <source>Best day</source>
+        <translation>최다 갱신</translation>
+    </message>
+    <message>
+        <location line="-1983"/>
+        <location line="+4"/>
+        <source>Recorded on %1</source>
+        <translation>%1 기록</translation>
+    </message>
+    <message>
+        <location line="+132"/>
+        <source>Chart of the year - Persistence</source>
+        <translation>올해의 채보 - 끈기 부문</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Chart of the year - Growth</source>
+        <translation>올해의 채보 - 성장 부문</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Chart of the year - Potential</source>
+        <translation>올해의 채보 - 포텐셜 부문</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Chart of the year - So close</source>
+        <translation>올해의 채보 - 소화제 부문</translation>
+    </message>
+    <message>
+        <location line="+255"/>
+        <source>Recap %1</source>
+        <translation>Recap %1</translation>
+    </message>
+    <message>
+        <location line="+362"/>
+        <source>ARCAEANAP RECAP</source>
+        <translation>ARCAEANAP RECAP</translation>
+    </message>
+    <message>
+        <location line="+129"/>
+        <source>Potential %1</source>
+        <translation>포텐셜 %1</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>total plays</source>
+        <translation>총 플레이</translation>
+    </message>
+    <message>
+        <location line="+66"/>
+        <source>play time</source>
+        <translation>플레이 시간</translation>
+    </message>
+    <message>
+        <location line="+28"/>
+        <source>Player type of the year</source>
+        <translation>올해의 플레이어 유형</translation>
+    </message>
+    <message>
+        <location line="+260"/>
+        <source>Play potential %1</source>
+        <translation>곡 포텐셜 %1</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>%1 · Chart constant %2</source>
+        <translation>%1점 · 보면 상수 %2</translation>
+    </message>
+    <message>
+        <location line="+187"/>
+        <source>%1 more tries since, none better</source>
+        <translation>그 뒤 %1번 더 도전했으나 실패</translation>
+    </message>
+    <message>
+        <location line="+142"/>
+        <source>No packs to show</source>
+        <translation>표시할 팩이 없습니다</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Excludes %1</source>
+        <translation>%1 제외</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Late night</source>
+        <translation>새벽</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Morning</source>
+        <translation>오전</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Afternoon</source>
+        <translation>오후</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Evening</source>
+        <translation>저녁</translation>
+    </message>
+    <message>
+        <location line="+92"/>
+        <location line="+71"/>
+        <source>%1 update</source>
+        <translation>%1회 갱신</translation>
+    </message>
+    <message>
+        <location line="-71"/>
+        <location line="+71"/>
+        <source>%1 updates</source>
+        <translation>%1회 갱신</translation>
+    </message>
+    <message>
+        <location line="-534"/>
+        <source>About %1 of play time</source>
+        <translation>약 %1 동안 플레이</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Far %1 · Lost %2</source>
+        <translation>Far %1 · Lost %2</translation>
+    </message>
+    <message>
+        <location line="-20"/>
+        <location line="+23"/>
+        <source>Chart constant %1</source>
+        <translation>보면 상수 %1</translation>
+    </message>
+    <message>
+        <location line="+228"/>
+        <source>Pack of the year</source>
+        <translation>올해의 팩</translation>
+    </message>
+    <message>
+        <location line="+143"/>
+        <source>Play time</source>
+        <translation>플레이 시간대</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>When most of your records were set</source>
+        <translation>기록 갱신이 가장 많았던 시간대</translation>
+    </message>
+    <message>
+        <location line="-732"/>
+        <source>charts played</source>
+        <translation>플레이한 채보</translation>
+    </message>
+    <message>
+        <location line="-952"/>
+        <source>Based on play count analysis</source>
+        <translation>플레이 횟수 분석 기준</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+3"/>
+        <source>Based on ArcaeaNap record updates</source>
+        <translation>ArcaeaNap 갱신 기준</translation>
+    </message>
+    <message>
+        <location line="+1045"/>
+        <source>Plays by difficulty</source>
+        <translation>난이도별 플레이</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Across all difficulties</source>
+        <translation>모든 난이도 합계</translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>Most played levels</source>
+        <translation>자주 플레이한 레벨</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Level %1</source>
+        <translation>레벨 %1</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Your most played level</source>
+        <translation>가장 자주 플레이한 레벨</translation>
+    </message>
+    <message>
+        <location line="+150"/>
+        <source>%1 points</source>
+        <translation>%1점</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 plays to improve</source>
+        <translation>%1번 만에 갱신</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 more tries</source>
+        <translation>%1번 더 도전</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Still at %1</source>
+        <translation>%1점에서 멈춤</translation>
+    </message>
+    <message>
+        <location line="+188"/>
+        <source>One Far short of %1</source>
+        <translation>Far 1개 차이로 놓친 %1</translation>
+    </message>
+    <message>
+        <location line="+79"/>
+        <source>%1% of your plays</source>
+        <translation>전체 플레이의 %1%</translation>
+    </message>
+    <message>
+        <location line="+47"/>
+        <source>%1 · %2%</source>
+        <translation>%1 · %2%</translation>
+    </message>
+    <message>
+        <location line="+238"/>
+        <source>Jan</source>
+        <translation>1월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Feb</source>
+        <translation>2월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Mar</source>
+        <translation>3월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Apr</source>
+        <translation>4월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>May</source>
+        <translation>5월</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Jun</source>
+        <translation>6월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Jul</source>
+        <translation>7월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Aug</source>
+        <translation>8월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Sep</source>
+        <translation>9월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Oct</source>
+        <translation>10월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Nov</source>
+        <translation>11월</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Dec</source>
+        <translation>12월</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Busiest · %1</source>
+        <translation>최다 갱신 · %1</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1 %2</source>
+        <comment>month day</comment>
+        <translation>%1 %2일</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Busiest day</source>
+        <translation>최다 갱신일</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+1"/>
+        <source>%1</source>
+        <comment>count days</comment>
+        <translation>%1일</translation>
+    </message>
+    <message>
+        <location line="-1"/>
+        <source>days with records</source>
+        <translation>갱신한 날</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>longest streak</source>
+        <translation>최장 연속</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1</source>
+        <comment>count times</comment>
+        <translation>%1회</translation>
+    </message>
+</context>
+<context>
     <name>RedoAction</name>
     <message>
-        <location line="-3"/>
+        <location filename="../../utils/qt_builtin_strings.py" line="-3"/>
         <source>Redo</source>
         <translation>다시 실행</translation>
     </message>
@@ -795,12 +1320,12 @@
 <context>
     <name>StatisticsFilterPopup</name>
     <message>
-        <location filename="../../ui/StatisticsFilterPopup.qml" line="+81"/>
+        <location filename="../../ui/StatisticsFilterPopup.qml" line="+89"/>
         <source>Filters</source>
         <translation>필터</translation>
     </message>
     <message>
-        <location line="+69"/>
+        <location line="+89"/>
         <source>Difficulties</source>
         <translation>난이도</translation>
     </message>
@@ -902,7 +1427,7 @@ Memory</source>
 <context>
     <name>StatisticsGridDetailView</name>
     <message>
-        <location filename="../../ui/StatisticsGridDetailView.qml" line="+193"/>
+        <location filename="../../ui/StatisticsGridDetailView.qml" line="+480"/>
         <location line="+632"/>
         <source>Level</source>
         <translation>레벨</translation>
@@ -1104,7 +1629,7 @@ Memory</source>
 <context>
     <name>StatisticsGridListView</name>
     <message>
-        <location filename="../../ui/StatisticsGridListView.qml" line="+766"/>
+        <location filename="../../ui/StatisticsGridListView.qml" line="+767"/>
         <source>%1 song · %2 play</source>
         <translation>%1곡 · %2회 플레이</translation>
     </message>
@@ -1192,7 +1717,7 @@ Memory</source>
 <context>
     <name>StatisticsPackDashboardView</name>
     <message>
-        <location filename="../../ui/StatisticsPackDashboardView.qml" line="+261"/>
+        <location filename="../../ui/StatisticsPackDashboardView.qml" line="+249"/>
         <source>%1 songs • %2 charts</source>
         <translation>%1곡 • 채보 %2개</translation>
     </message>
@@ -1222,7 +1747,7 @@ Memory</source>
         <translation>최다 플레이 곡</translation>
     </message>
     <message>
-        <location line="+124"/>
+        <location line="+125"/>
         <source>Pure Memory</source>
         <comment>clearFull</comment>
         <translation>퓨어 메모리</translation>
@@ -1294,7 +1819,7 @@ Memory</source>
         <translation>폭사</translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="+51"/>
         <source>Clear Status</source>
         <translation>클리어 상태</translation>
     </message>
@@ -1328,7 +1853,7 @@ Memory</source>
 <context>
     <name>StatisticsService</name>
     <message>
-        <location filename="../../services/statistics_service.py" line="+1961"/>
+        <location filename="../../services/statistics_service.py" line="+1972"/>
         <location line="+5"/>
         <location line="+5"/>
         <source>Never played</source>
@@ -1364,7 +1889,7 @@ Memory</source>
 <context>
     <name>StatisticsSongDetailView</name>
     <message>
-        <location filename="../../ui/StatisticsSongDetailView.qml" line="+169"/>
+        <location filename="../../ui/StatisticsSongDetailView.qml" line="+205"/>
         <source>Back to Pack Dashboard</source>
         <translation>팩 대시보드로 돌아가기</translation>
     </message>
@@ -1374,7 +1899,7 @@ Memory</source>
         <translation>그리드로 돌아가기</translation>
     </message>
     <message>
-        <location line="+325"/>
+        <location line="+312"/>
         <source>Select a song</source>
         <translation>곡을 선택하세요</translation>
     </message>
@@ -1402,7 +1927,7 @@ Memory</source>
 <context>
     <name>Theme</name>
     <message>
-        <location filename="../../ui/Theme.qml" line="+68"/>
+        <location filename="../../ui/Theme.qml" line="+227"/>
         <source>Uncategorized</source>
         <translation>미분류</translation>
     </message>
@@ -1499,7 +2024,7 @@ Memory</source>
 <context>
     <name>UpdateService</name>
     <message>
-        <location filename="../../services/update_service.py" line="+76"/>
+        <location filename="../../services/update_service.py" line="+79"/>
         <source>GitHub rate limit reached. Please try again shortly.</source>
         <translation>GitHub 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.</translation>
     </message>
@@ -1524,7 +2049,7 @@ Memory</source>
         <translation>업데이트 확인 중 오류: %1</translation>
     </message>
     <message>
-        <location line="+93"/>
+        <location line="+97"/>
         <source>Version v%1 is available.</source>
         <translation>v%1 버전을 사용할 수 있습니다.</translation>
     </message>
@@ -1673,7 +2198,7 @@ All rights reserved.</translation>
 <context>
     <name>analyze_ui</name>
     <message>
-        <location filename="../../ui/analyze_ui.qml" line="+59"/>
+        <location filename="../../ui/analyze_ui.qml" line="+60"/>
         <source>Concurrent Write Risk Detected</source>
         <translation>동시 쓰기 위험 감지</translation>
     </message>
@@ -1740,7 +2265,17 @@ Synchronization</source>
         <translation>분석 시작</translation>
     </message>
     <message>
-        <location line="+33"/>
+        <location line="+57"/>
+        <source>Save this year&apos;s play counts before the annual reset</source>
+        <translation>연말 초기화 전에 올해 플레이 횟수를 저장하세요</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Analyze play counts to view your %1 Recap</source>
+        <translation>플레이 횟수를 분석해 %1 Recap을 확인하세요</translation>
+    </message>
+    <message>
+        <location line="+19"/>
         <source>Play Count Analyze Mode</source>
         <translation>플레이 횟수 분석 모드</translation>
     </message>
@@ -1786,12 +2321,37 @@ Synchronization</source>
         <translation>준비됨</translation>
     </message>
     <message>
-        <location line="+201"/>
+        <location line="+204"/>
         <source>Synchronization Status</source>
         <translation>동기화 상태</translation>
     </message>
     <message>
-        <location line="+69"/>
+        <location line="+47"/>
+        <source>Analyzing play counts</source>
+        <translation>플레이 횟수 분석 중</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Play Count Analysis</source>
+        <translation>플레이 횟수 분석</translation>
+    </message>
+    <message>
+        <location line="+92"/>
+        <source>completed on</source>
+        <translation>분석 완료일</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>progress</source>
+        <translation>진행</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>elapsed</source>
+        <translation>경과</translation>
+    </message>
+    <message>
+        <location line="+34"/>
         <source>last played</source>
         <translation>마지막 플레이</translation>
     </message>
@@ -1801,7 +2361,37 @@ Synchronization</source>
         <translation>마지막 동기화</translation>
     </message>
     <message>
-        <location line="+581"/>
+        <location line="+378"/>
+        <source>This year: %1 plays</source>
+        <translation>올해 %1회 플레이</translation>
+    </message>
+    <message>
+        <location line="+119"/>
+        <source>Not yet</source>
+        <translation>아직 안 함</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Just completed</source>
+        <translation>방금 완료</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Analyzing · %1 / %2</source>
+        <translation>분석 중 · %1 / %2</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Waiting · previously completed</source>
+        <translation>대기 · 이전 완료</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Waiting</source>
+        <translation>대기</translation>
+    </message>
+    <message>
+        <location line="+347"/>
         <source>LIVE LOGS</source>
         <translation>실시간 로그</translation>
     </message>
@@ -1824,7 +2414,7 @@ Synchronization</source>
         <translation>전체 기간</translation>
     </message>
     <message>
-        <location line="+265"/>
+        <location line="+277"/>
         <source>PLAYER PROFILE</source>
         <translation>플레이어 프로필</translation>
     </message>
@@ -1854,7 +2444,7 @@ Synchronization</source>
         <translation>%1시간 %2분</translation>
     </message>
     <message>
-        <location line="+208"/>
+        <location line="+197"/>
         <source>Most Played</source>
         <translation>최다 플레이</translation>
     </message>
@@ -1889,12 +2479,12 @@ Synchronization</source>
 <context>
     <name>main</name>
     <message>
-        <location filename="../../ui/main.qml" line="+295"/>
+        <location filename="../../ui/main.qml" line="+317"/>
         <source>New update available</source>
         <translation>새 업데이트</translation>
     </message>
     <message>
-        <location line="+145"/>
+        <location line="+146"/>
         <source>Home</source>
         <translation>홈</translation>
     </message>
@@ -1909,7 +2499,7 @@ Synchronization</source>
         <translation>통계</translation>
     </message>
     <message>
-        <location line="+416"/>
+        <location line="+524"/>
         <source>Updating Song Database</source>
         <translation>곡 데이터베이스 업데이트 중</translation>
     </message>
@@ -2001,7 +2591,7 @@ Synchronization</source>
         <translation>지금은 건너뜁니다. 나중에 설정 탭에서 생성할 수 있습니다.</translation>
     </message>
     <message>
-        <location line="+215"/>
+        <location line="+211"/>
         <source>Loading song data...</source>
         <translation>곡 데이터를 불러오는 중…</translation>
     </message>
@@ -2025,9 +2615,57 @@ Synchronization</source>
     </message>
 </context>
 <context>
+    <name>recap_ui</name>
+    <message>
+        <location filename="../../ui/recap_ui.qml" line="+17"/>
+        <source>Recap</source>
+        <translation>Recap</translation>
+    </message>
+    <message>
+        <location line="+606"/>
+        <source>Logo</source>
+        <translation>로고</translation>
+    </message>
+    <message>
+        <location line="-80"/>
+        <source>Potential</source>
+        <translation>포텐셜</translation>
+    </message>
+    <message>
+        <location line="-8"/>
+        <source>Name</source>
+        <translation>닉네임</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>Exclude Memory Archive</source>
+        <translation>Memory Archive 제외</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Exclude Arcaea</source>
+        <translation>Arcaea 제외</translation>
+    </message>
+    <message>
+        <location line="+107"/>
+        <source>Saved · Copied to clipboard</source>
+        <translation>저장됨 · 클립보드에 복사됨</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Could not save the image</source>
+        <translation>이미지를 저장하지 못했습니다</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Open folder</source>
+        <translation>폴더 열기</translation>
+    </message>
+</context>
+<context>
     <name>settings_ui</name>
     <message>
-        <location filename="../../ui/settings_ui.qml" line="+17"/>
+        <location filename="../../ui/settings_ui.qml" line="+18"/>
         <source>Settings</source>
         <translation>설정</translation>
     </message>
@@ -2036,12 +2674,12 @@ Synchronization</source>
         <location line="+271"/>
         <location line="+71"/>
         <location line="+28"/>
-        <location line="+1140"/>
+        <location line="+1220"/>
         <source>Hover over an option to see details.</source>
         <translation>옵션에 마우스를 올리면 자세한 설명이 표시됩니다.</translation>
     </message>
     <message>
-        <location line="-1403"/>
+        <location line="-1483"/>
         <source>Moving cache files...</source>
         <translation>캐시 파일을 옮기는 중…</translation>
     </message>
@@ -2331,7 +2969,7 @@ Recommended for multi-client setups.</source>
         <translation>설치</translation>
     </message>
     <message>
-        <location line="+45"/>
+        <location line="+124"/>
         <source>Play Count Analyze Mode</source>
         <translation>플레이 횟수 분석 모드</translation>
     </message>
@@ -2357,7 +2995,17 @@ Recommended for multi-client setups.</source>
         <translation>서버 초기화 전에 한 해의 전체 통계를 보관할 때 유용합니다.</translation>
     </message>
     <message>
-        <location line="+68"/>
+        <location line="-61"/>
+        <source>Save this year&apos;s play counts before the annual reset</source>
+        <translation>연말 초기화 전에 올해 플레이 횟수를 저장하세요</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Analyze play counts to view your %1 Recap</source>
+        <translation>플레이 횟수를 분석해 %1 Recap을 확인하세요</translation>
+    </message>
+    <message>
+        <location line="+129"/>
         <source>Language</source>
         <translation>언어</translation>
     </message>
@@ -2397,8 +3045,8 @@ Recommended for multi-client setups.</source>
         <translation>캐시 폴더 선택</translation>
     </message>
     <message>
-        <location line="-397"/>
-        <location line="+424"/>
+        <location line="-477"/>
+        <location line="+504"/>
         <source>Statistics</source>
         <translation>통계</translation>
     </message>
@@ -2622,7 +3270,7 @@ Img</source>
 <context>
     <name>statistics_ui</name>
     <message>
-        <location filename="../../ui/statistics_ui.qml" line="+999"/>
+        <location filename="../../ui/statistics_ui.qml" line="+1345"/>
         <source>Search songs...</source>
         <translation>곡 검색…</translation>
     </message>
@@ -2720,7 +3368,7 @@ Img</source>
         <translation>레벨</translation>
     </message>
     <message>
-        <location line="+237"/>
+        <location line="+238"/>
         <location line="+4"/>
         <source>%1 pack</source>
         <translation>팩 %1개</translation>
@@ -2761,20 +3409,20 @@ Img</source>
         <translation>필터</translation>
     </message>
     <message>
-        <location line="+276"/>
+        <location line="+336"/>
         <source>Song database is missing or damaged.
 Please rebuild it in the Settings tab.</source>
         <translation>곡 데이터베이스가 없거나 손상되었습니다.
 설정 탭에서 다시 만드세요.</translation>
     </message>
     <message>
-        <location line="+235"/>
-        <location line="+1081"/>
+        <location line="+244"/>
+        <location line="+1148"/>
         <source>%1 songs • %2 charts</source>
         <translation>%1곡 • 채보 %2개</translation>
     </message>
     <message>
-        <location line="+549"/>
+        <location line="+538"/>
         <location line="+11"/>
         <source>No songs found</source>
         <translation>곡 없음</translation>
@@ -2796,25 +3444,24 @@ Please rebuild it in the Settings tab.</source>
         <translation>이 팩에 곡이 없습니다</translation>
     </message>
     <message>
-        <location line="+78"/>
-        <location line="+274"/>
+        <location line="+73"/>
+        <location line="+171"/>
         <source>Select a song from the list to view details</source>
         <translation>목록에서 곡을 선택하여 상세 정보 표시</translation>
     </message>
     <message>
-        <location line="-263"/>
-        <location line="+262"/>
+        <location line="-160"/>
+        <location line="+159"/>
         <source>Select a chart from the list to view details</source>
         <translation>목록에서 채보를 선택하여 상세 정보 표시</translation>
     </message>
     <message>
-        <location line="-251"/>
-        <location line="+90"/>
+        <location line="-148"/>
         <source>Select a pack from the list to view details</source>
         <translation>목록에서 팩을 선택하여 상세 정보 표시</translation>
     </message>
     <message>
-        <location line="+322"/>
+        <location line="+303"/>
         <source>Back</source>
         <translation>뒤로</translation>
     </message>

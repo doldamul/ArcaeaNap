@@ -125,7 +125,7 @@ ApplicationWindow {
         const dragLeft = window.titleBarLeftInset;
         const dragRight = Math.max(dragLeft, window.width - window.titleBarRightInset);
         const dragRects = [];
-        const interactiveItems = [brandContainer, settingsBtn];
+        const interactiveItems = [brandContainer, settingsBtn, recapIconBtn];
         if (typeof updateNotice !== "undefined" && updateNotice && updateNotice.visible) {
             interactiveItems.push(updateNotice);
         }
@@ -533,6 +533,18 @@ ApplicationWindow {
             }
         }
 
+        // 2-b. Recap 아이콘 버튼 (설정 버튼 왼쪽, Recap을 열 수 있을 때만)
+        RecapIconButton {
+            id: recapIconBtn
+            visible: typeof recapHandler !== "undefined" && !!recapHandler && recapHandler.available
+            onVisibleChanged: Qt.callLater(window.updateNativeDragRegions)
+            onWidthChanged: Qt.callLater(window.updateNativeDragRegions)
+            anchors.right: settingsBtn.left
+            anchors.rightMargin: 6
+            anchors.verticalCenter: navBarContent.verticalCenter
+            onClicked: window.openRecapWindow()
+        }
+
         // 3. 설정 아이콘 버튼 (오른쪽 고정)
         Item {
             id: settingsBtn
@@ -572,6 +584,54 @@ ApplicationWindow {
             }
         }
     }
+
+    // --- Recap Window (별도 윈도우, Recap_Spec 3절) ---
+    // Same lifecycle as the settings window: `active` is set imperatively (never bound), the
+    // window opens once the asynchronous load is ready. Slides are built when the window is
+    // created, so it is unloaded after closing and the next open shows fresh data.
+    property bool pendingOpenRecap: false
+
+    function openRecapWindow() {
+        if (recapWindowLoader.status === Loader.Ready && recapWindowLoader.item) {
+            if (!recapWindowLoader.item.visible) {
+                recapWindowLoader.item.show()
+            }
+            recapWindowLoader.item.raise()
+            recapWindowLoader.item.requestActivate()
+        } else {
+            pendingOpenRecap = true
+            if (!recapWindowLoader.active) {
+                recapWindowLoader.active = true
+            }
+        }
+    }
+
+    Loader {
+        id: recapWindowLoader
+        source: "recap_ui.qml"
+        asynchronous: true
+        active: false
+
+        onStatusChanged: {
+            if (status === Loader.Ready && pendingOpenRecap) {
+                pendingOpenRecap = false
+                openRecapWindow()
+            }
+        }
+    }
+
+    Connections {
+        target: recapWindowLoader.item
+        ignoreUnknownSignals: true
+        function onClosing(close) {
+            Qt.callLater(function() {
+                window.pendingOpenRecap = false
+                recapWindowLoader.active = false
+            })
+        }
+    }
+
+    property Window recapWindow: recapWindowLoader.item
 
     // --- Settings Window (별도 윈도우) ---
     property bool pendingOpenSettings: false
@@ -711,6 +771,9 @@ ApplicationWindow {
     onClosing: {
         if (settingsWindow && settingsWindow.visible) {
             settingsWindow.close()
+        }
+        if (recapWindow && recapWindow.visible) {
+            recapWindow.close()
         }
         if (aboutWindow && aboutWindow.visible) {
             aboutWindow.close()

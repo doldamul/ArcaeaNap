@@ -3,7 +3,7 @@ from __future__ import annotations
 from utils.configuration import config, get_cache_dir
 from utils.disrupt import block_pointer_events, restore_pointer_events
 from utils.song_db_builder import relink_songs_db
-from repositories.score_repository import ScoreRepository, PlayCountRepository, PinRepository
+from repositories.score_repository import ScoreRepository, PlayCountRepository, PinRepository, CountModeCompletionRepository
 import contextlib
 import sqlite3
 import time
@@ -70,6 +70,9 @@ class CountModeState:
     checked_pages: Dict[int, Set[int]] = field(default_factory=dict)
     total_pages: Dict[int, Optional[int]] = field(default_factory=dict)
     completed: Set[int] = field(default_factory=set)
+    last_updated: Dict[int, str] = field(default_factory=dict)
+    just_completed: Set[int] = field(default_factory=set)
+    current: Optional[int] = None  # 이번 세션에서 가장 최근에 처리한 count-mode 페이지의 난이도
 
     def __post_init__(self):
         for d in Difficulty:
@@ -79,15 +82,19 @@ class CountModeState:
                 self.total_pages[d] = None
 
     def reset_progress(self):
-        """세션 리셋 시 진행도 초기화 (completed는 보존)"""
+        """세션 리셋 시 진행도 초기화 (completed·last_updated는 보존, '방금 완료'와 현재 난이도는 이번 세션 한정)"""
         for d in self.checked_pages:
             self.checked_pages[d] = set()
             self.total_pages[d] = None
+        self.just_completed.clear()
+        self.current = None
 
     def reset_all(self):
         """모드 해제 시 전체 초기화"""
         self.reset_progress()
         self.completed.clear()
+        self.last_updated.clear()
+        self.just_completed.clear()
 
     def all_pages_checked(self, difficulty: int) -> bool:
         total = self.total_pages.get(difficulty)
@@ -138,6 +145,8 @@ class ArcaeaOnline:
         # Repository instances
         self._score_repo = ScoreRepository()
         self._play_count_repo = PlayCountRepository()
+        self._count_completion_repo = CountModeCompletionRepository()
+        self._pending_completions: Set[int] = set()  # 감지됐지만 아직 DB에 기록되지 않은 완료 난이도
         self._pin_repo = PinRepository()
         
         self.log_callback = None
@@ -497,6 +506,7 @@ class ArcaeaOnline:
         """Play Count Analyze Mode 토글"""
         config['general']['analyze_mode'] = enabled
         self.count_mode.reset_all()
+        self._pending_completions.clear()
         self.log(
             QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Play Count Analyze Mode: ON")
             if enabled
@@ -667,6 +677,11 @@ class ArcaeaOnline:
             self.current_sort = None
             self.current_search_text = ''
             self._difficulty_tag = None
+
+            # 새 브라우저 세션 시작: 이전 세션의 플레이 횟수 진행·방금 완료·완료 기록 상태 초기화
+            # (_pending_completions는 미커밋 재시도를 위해 유지)
+            self.count_mode.reset_progress()
+            self.count_mode.completed.clear()
             
             self.notify_progress_changed()
             _click_analyzing_since = None
@@ -1395,9 +1410,13 @@ class ArcaeaOnline:
 
             # Play Count Analyze Mode: 별도 상태로 진행도 추적
             if self.play_count_mode:
+                self.count_mode.current = difficulty
                 self.count_mode.checked_pages[difficulty].add(page_data.current_page)
                 self.count_mode.total_pages[difficulty] = page_data.total_page
                 if self.count_mode.all_pages_checked(difficulty):
+                    if difficulty not in self.count_mode.completed:
+                        self._pending_completions.add(difficulty)
+                        self.count_mode.just_completed.add(difficulty)
                     self.count_mode.completed.add(difficulty)
         
         self.notify_progress_changed()
@@ -1421,6 +1440,23 @@ class ArcaeaOnline:
                 # INSERT 실행
                 self._score_repo.insert_scores(cursor, score_inserts)
                 self._play_count_repo.upsert_counts(cursor, count_updates)
+
+                # Play Count Analyze Mode: 마지막 갱신 곡과 완료 기록
+                had_pending = False
+                last_updated_changed = False
+                if self.play_count_mode:
+                    current_year = datetime.now(timezone.utc).year
+                    for upd in reversed(count_updates):
+                        if upd[2] == current_year:
+                            if self.count_mode.last_updated.get(difficulty) != upd[0]:
+                                self.count_mode.last_updated[difficulty] = upd[0]
+                                last_updated_changed = True
+                            break
+                    if self._pending_completions:
+                        had_pending = True
+                        completed_at_ms = int(time.time() * 1000)
+                        for pending_diff in sorted(self._pending_completions):
+                            self._count_completion_repo.record(cursor, pending_diff, completed_at_ms)
                 
                 # 전체 페이지 완료 시 Pin 업데이트
                 if self.all_pages_checked(difficulty):
@@ -1441,6 +1477,11 @@ class ArcaeaOnline:
                     self.rise_all_saved_flag(difficulty)
                 
                 conn.commit()
+                # 커밋 성공 후에만 대기 중인 완료를 비우고, 커밋된 완료/갱신 썸네일을 UI·RecapHandler에 알린다
+                if self.play_count_mode:
+                    self._pending_completions.clear()
+                    if had_pending or last_updated_changed:
+                        self.notify_progress_changed()
 
                 if self._pin_notify_pending:
                     self._pin_notify_pending = False
@@ -1451,7 +1492,7 @@ class ArcaeaOnline:
                     self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Saved %1 records."), len(score_inserts)))
                     self.notify_data_changed()
                 else:
-                    if len(count_updates) > 0:
+                    if len(count_updates) > 0 or had_pending:
                         self.notify_data_changed()
 
                     self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "No new records."))

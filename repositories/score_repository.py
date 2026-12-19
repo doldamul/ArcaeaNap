@@ -5,6 +5,7 @@ Provides clean separation of DB queries from business logic.
 """
 import sqlite3
 import time
+from datetime import datetime
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Optional
@@ -490,3 +491,58 @@ class FavoriteRepository:
             "songs": songs,
             "charts": charts
         }
+
+
+class CountModeCompletionRepository:
+    """user_scores.db의 count_mode_completion 테이블 접근 (쓸 때만 생성, 읽을 때 DDL 없음)"""
+
+    SCHEMA = '''
+        CREATE TABLE IF NOT EXISTS count_mode_completion (
+            difficulty INTEGER NOT NULL,
+            year INTEGER NOT NULL,
+            completed_at INTEGER NOT NULL,
+            PRIMARY KEY (difficulty, year)
+        )
+    '''
+
+    def ensure_table(self, cursor: sqlite3.Cursor):
+        cursor.execute(self.SCHEMA)
+
+    def _has_table(self, cursor: sqlite3.Cursor) -> bool:
+        cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='count_mode_completion' LIMIT 1"
+        )
+        return cursor.fetchone() is not None
+
+    def record(self, cursor: sqlite3.Cursor, difficulty: int, completed_at_ms: int) -> None:
+        """난이도 완료를 기록한다. year는 completed_at_ms의 로컬 연도, 같은 해는 덮어쓴다."""
+        year = datetime.fromtimestamp(completed_at_ms / 1000).year
+        if not self._has_table(cursor):
+            self.ensure_table(cursor)
+        cursor.execute(
+            '''
+            INSERT INTO count_mode_completion (difficulty, year, completed_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(difficulty, year) DO UPDATE SET completed_at = excluded.completed_at
+            ''',
+            (difficulty, year, completed_at_ms)
+        )
+
+    def get_all(self, cursor: sqlite3.Cursor) -> dict[int, dict[int, int]]:
+        """{year: {difficulty: completed_at_ms}}"""
+        if not self._has_table(cursor):
+            return {}
+        cursor.execute('SELECT year, difficulty, completed_at FROM count_mode_completion')
+        result: dict[int, dict[int, int]] = {}
+        for year, difficulty, completed_at in cursor.fetchall():
+            result.setdefault(year, {})[difficulty] = completed_at
+        return result
+
+    def latest_by_difficulty(self, cursor: sqlite3.Cursor) -> dict[int, int]:
+        """난이도별 가장 최근 completed_at_ms"""
+        if not self._has_table(cursor):
+            return {}
+        cursor.execute(
+            'SELECT difficulty, MAX(completed_at) FROM count_mode_completion GROUP BY difficulty'
+        )
+        return {d: t for d, t in cursor.fetchall()}

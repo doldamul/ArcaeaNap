@@ -102,7 +102,7 @@ build_options = {
     "bin_path_excludes": playwright_exclude_paths,
     "excludes": [
         "pytest", "unittest", "test", "tests", "pip", "setuptools", "wheel",
-        "distutils", "tkinter", "matplotlib", "scipy", "PIL",
+        "distutils", "tkinter", "matplotlib", "scipy", "PIL", "numpy",
         "googleapiclient.discovery_cache.documents",
         "PyQt6.QAxContainer", "PyQt6.QtSql", "PyQt6.QtBluetooth", "PyQt6.QtDBus",
         "PyQt6.QtDesigner", "PyQt6.uic", "PyQt6.QtHelp", "PyQt6.QtMultimedia",

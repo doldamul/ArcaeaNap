@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Window
 import QtQuick.Controls.Basic as Basic
 
@@ -372,13 +373,57 @@ Item {
 
                         // Play Count Analyze Mode Toggle (Capsule UI)
                         Rectangle {
+                            id: analyzeModeCapsule
+                            objectName: "analyzeModeCapsule"
                             Layout.alignment: Qt.AlignLeft
-                            implicitWidth: analyzeModeRow.implicitWidth + 32
+                            implicitWidth: analyzeModeRow.implicitWidth + analyzeModeRow.anchors.leftMargin + analyzeModeRow.anchors.rightMargin
                             height: 46
                             radius: 23
-                            color: Theme.bgCapsule
+                            // December highlight stays on all month while linked (both before and after Recap unlocks)
+                            property bool promoActive: typeof recapHandler !== "undefined" && recapHandler
+                                ? recapHandler.promoVisible : false
+                            property bool recapUnlocked: typeof recapHandler !== "undefined" && recapHandler
+                                ? recapHandler.available : false
+                            readonly property bool highlightActive: promoActive || recapUnlocked
+                            property bool hovered: capsuleHover.hovered
+                            readonly property color accentColor: Theme.accent
+                            color: highlightActive ? "transparent" : Theme.bgCapsule
                             border.color: Theme.borderCard
-                            border.width: 1
+                            border.width: highlightActive ? 0 : 1
+
+                            RecapPromoBorder {
+                                objectName: "recapPromoBorder"
+                                anchors.fill: parent
+                                active: analyzeModeCapsule.highlightActive
+                                visible: active
+                                radius: analyzeModeCapsule.radius
+                                borderWidth: 1.5
+                                innerColor: Theme.bgCapsule
+                            }
+
+                            HoverHandler {
+                                id: capsuleHover
+                            }
+
+                            // Hover-only one-line hint floating upward above the capsule (anchored so layout spacing stays fixed)
+                            Text {
+                                id: recapPromoHint
+                                objectName: "recapPromoHint"
+                                readonly property bool shown: analyzeModeCapsule.highlightActive && analyzeModeCapsule.hovered
+                                anchors.left: parent.left
+                                anchors.leftMargin: 6
+                                y: -implicitHeight - (shown ? 6 : 2)
+                                opacity: shown ? 1 : 0
+                                visible: opacity > 0
+                                text: analyzeModeCapsule.recapUnlocked
+                                    ? qsTr("Save this year's play counts before the annual reset")
+                                    : qsTr("Analyze play counts to view your %1 Recap").arg(new Date().getFullYear())
+                                font.pixelSize: 12
+                                color: Theme.accent
+
+                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
 
                             RowLayout {
                                 id: analyzeModeRow
@@ -751,11 +796,64 @@ Item {
                     anchors.margins: 30
                     spacing: 20
 
-                    Text { 
-                        text: qsTr("Synchronization Status") 
-                        font.pixelSize: 20
-                        font.bold: true
-                        color: Theme.textTitle 
+                    RowLayout {
+                        spacing: 10
+
+                        Text {
+                            text: qsTr("Synchronization Status")
+                            font.pixelSize: 20
+                            font.bold: true
+                            color: Theme.textTitle
+                        }
+
+                        // Play count mode badge: grey when the browser is closed (A), accent with a blinking dot while open (B)
+                        Rectangle {
+                            id: countModeBadge
+                            objectName: "countModeBadge"
+                            readonly property bool live: lastSavedInfoContent.countViewMode === "countLive"
+                            readonly property color mutedColor: Theme.textMuted
+                            visible: lastSavedInfoContent.countViewMode !== "normal"
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: countModeBadgeRow.implicitWidth + 16
+                            implicitHeight: 20
+                            radius: 10
+                            color: live ? Theme.alpha(Theme.accent, 0.12) : Theme.bgCapsule
+                            border.width: 1
+                            border.color: live ? Theme.alpha(Theme.accent, 0.5) : Theme.borderCard
+
+                            Row {
+                                id: countModeBadgeRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                Rectangle {
+                                    id: countModeBadgeDot
+                                    visible: countModeBadge.live
+                                    width: 6; height: 6; radius: 3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Theme.accent
+
+                                    SequentialAnimation on opacity {
+                                        running: countModeBadge.visible && countModeBadge.live
+                                                 && countModeBadge.Window.window !== null
+                                                 && countModeBadge.Window.window.visibility !== Window.Hidden
+                                                 && countModeBadge.Window.window.visibility !== Window.Minimized
+                                        loops: Animation.Infinite
+                                        onRunningChanged: if (!running) countModeBadgeDot.opacity = 1
+                                        NumberAnimation { from: 1; to: 0.25; duration: 600; easing.type: Easing.InOutSine }
+                                        NumberAnimation { from: 0.25; to: 1; duration: 600; easing.type: Easing.InOutSine }
+                                    }
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: countModeBadge.live ? qsTr("Analyzing play counts") : qsTr("Play Count Analysis")
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                    color: countModeBadge.live ? Theme.accent : Theme.textMuted
+                                }
+                            }
+                        }
                     }
 
 
@@ -763,8 +861,12 @@ Item {
                     property var pinDates: ({})
                     property var progressData: ({})
                     property var countModeData: ({})
+                    property var countCompletions: ({})
                     property bool isPlayCountMode: false
                     property int thumbnailDataVersion: statsHandler ? statsHandler.thumbnailVersion : 0
+                    // Sync status rows: "normal" (mode off, unchanged), "countIdle" (A: browser closed), "countLive" (B: browser open)
+                    readonly property string countViewMode: !isPlayCountMode ? "normal"
+                        : (statusBar.analysisStatus !== "closed" ? "countLive" : "countIdle")
 
                     Component.onCompleted: {
                         updatePinDates()
@@ -781,6 +883,21 @@ Item {
                         }
                         function onDataUpdated() {
                             lastSavedInfoContent.thumbnailDataVersion += 1
+                            // Completion records are committed with the page save, after progressChanged
+                            if (lastSavedInfoContent.isPlayCountMode)
+                                Qt.callLater(lastSavedInfoContent.updateCountCompletions)
+                        }
+                        function onStatusChanged(status) {
+                            if (lastSavedInfoContent.isPlayCountMode)
+                                Qt.callLater(lastSavedInfoContent.updateCountCompletions)
+                        }
+                    }
+
+                    // With the browser closed the analyzer sends no progressChanged on a mode toggle
+                    Connections {
+                        target: settingsHandler
+                        function onAnalyzeModeChanged(enabled) {
+                            Qt.callLater(lastSavedInfoContent.updateProgressData)
                         }
                     }
 
@@ -792,6 +909,11 @@ Item {
                         progressData = analysisHandler.getProgress()
                         countModeData = analysisHandler.getCountModeProgress()
                         isPlayCountMode = analysisHandler.isPlayCountMode()
+                        updateCountCompletions()
+                    }
+
+                    function updateCountCompletions() {
+                        countCompletions = isPlayCountMode ? (analysisHandler.getCountModeCompletions() || {}) : ({})
                     }
                     
                     // --- Difficulty Date List ---
@@ -799,11 +921,50 @@ Item {
                         Layout.fillWidth: true
                         spacing: 0
                         
+                        // Column Header Labels (play count mode): two half-width columns aligned with the row values
+                        Item {
+                            Layout.fillWidth: true
+                            height: 20
+                            visible: lastSavedInfoContent.countViewMode !== "normal"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: 0
+
+                                // Space for badge + gap + thumbnail + gap
+                                Item { width: 36 + 24 + 32 + 12 }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
+                                    Text {
+                                        text: qsTr("completed on")
+                                        font.pixelSize: 10
+                                        color: Theme.textLight
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 1
+                                        horizontalAlignment: Text.AlignLeft
+                                    }
+
+                                    Text {
+                                        text: lastSavedInfoContent.countViewMode === "countLive" ? qsTr("progress") : qsTr("elapsed")
+                                        font.pixelSize: 10
+                                        color: Theme.textLight
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 1
+                                        horizontalAlignment: Text.AlignLeft
+                                    }
+                                }
+                            }
+                        }
+
                         // Column Header Labels
                         Item {
                             Layout.fillWidth: true
                             height: 20
                             visible: {
+                                if (lastSavedInfoContent.countViewMode !== "normal") return false
                                 // Show header only if at least one difficulty has pin data
                                 for (var i = 0; i < 5; i++) {
                                     var pinData = lastSavedInfoContent.pinDates[String(i)]
@@ -850,6 +1011,7 @@ Item {
                             
                             delegate: Item {
                                 id: pinRow
+                                objectName: "pinRow"
                                 Layout.fillWidth: true
                                 height: 48
 
@@ -864,10 +1026,31 @@ Item {
                                 // Get pin data for this difficulty
                                 property var actualPinData: lastSavedInfoContent.pinDates[String(modelData.code)] || {}
                                 property var displayPinData: ({})
-                                
-                                property bool hasPinInfo: displayPinData.updated_at && displayPinData.updated_at > 0
-                                property string arcaeaId: displayPinData.arcaea_id || ""
-                                property string chartIdentity: (displayPinData.arcaea_id || "") + ":" + String(modelData.code)
+                                readonly property int diffCode: modelData.code
+
+                                // --- Play count mode state (Recap spec 7.2) ---
+                                readonly property string rowMode: lastSavedInfoContent.countViewMode
+                                property var countProgress: lastSavedInfoContent.countModeData[String(modelData.code)] || {}
+                                property var countCompletion: lastSavedInfoContent.countCompletions[String(modelData.code)] || null
+                                readonly property int countChecked: countProgress.checked || 0
+                                readonly property int countTotal: (countProgress.total !== undefined && countProgress.total !== null) ? countProgress.total : 0
+                                // "done" | "analyzing" | "waitingDone" | "waiting" (B only)
+                                // done = completed in this browser session; analyzing = the difficulty being read now
+                                readonly property string liveState: {
+                                    if (countProgress.justCompleted) return "done"
+                                    if (countProgress.current && countTotal > 0) return "analyzing"
+                                    if (countCompletion && countCompletion.thisYear) return "waitingDone"
+                                    return "waiting"
+                                }
+                                // Partial progress of a difficulty that is not being read now (waiting rows keep their bar)
+                                readonly property real countRatio: countTotal > 0 ? Math.min(1, countChecked / countTotal) : 0
+                                readonly property bool isLiveAnalyzing: rowMode === "countLive" && liveState === "analyzing"
+                                readonly property string liveUpdatedId: countProgress.lastUpdatedId || ""
+
+                                property bool hasPinInfo: (displayPinData.updated_at || 0) > 0
+                                // Analyzing row: the chart whose play count was updated last this session; otherwise the pin chart
+                                property string arcaeaId: (isLiveAnalyzing && liveUpdatedId !== "") ? liveUpdatedId : (displayPinData.arcaea_id || "")
+                                property string chartIdentity: arcaeaId + ":" + String(modelData.code)
                                 property var timePlayed: displayPinData.time_played || 0
                                 property var updatedAt: actualPinData.updated_at || 0
                                 property bool isPlayCountMode: lastSavedInfoContent.isPlayCountMode
@@ -1057,6 +1240,69 @@ Item {
                                         width: 32; height: 32
                                         Layout.leftMargin: 24
                                         Layout.rightMargin: 12
+
+                                        // Analyzing live-thumbnail border: matches the analyzing progress bar
+                                        // (difficulty color + moving diagonal stripes, 2px outside the 32x32 image).
+                                        // Uses vector Shape instead of Canvas so visibility false->true never skips painting.
+                                        Rectangle {
+                                            id: thumbAnalyzingBorder
+                                            objectName: "thumbAnalyzingBorder"
+                                            z: -1
+                                            anchors.fill: parent
+                                            anchors.margins: -2
+                                            color: modelData.color
+                                            visible: pinRow.isLiveAnalyzing && pinRow.liveUpdatedId !== ""
+                                            clip: true
+                                            readonly property int period: 8
+
+                                            Shape {
+                                                id: thumbStripeShape
+                                                objectName: "thumbAnalyzingStripes"
+                                                y: 0
+                                                width: parent.width + thumbAnalyzingBorder.period
+                                                height: parent.height
+                                                preferredRendererType: Shape.CurveRenderer
+
+                                                ShapePath {
+                                                    strokeWidth: -1
+                                                    strokeColor: "transparent"
+                                                    fillColor: Theme.alpha(Theme.bgCard, 0.55)
+                                                    PathSvg {
+                                                        path: {
+                                                            var w = thumbStripeShape.width
+                                                            var h = thumbStripeShape.height
+                                                            var p = thumbAnalyzingBorder.period
+                                                            var d = ""
+                                                            for (var sx = -h; sx < w + h; sx += p) {
+                                                                d += "M" + sx + " " + h
+                                                                   + " L" + (sx + p / 2) + " " + h
+                                                                   + " L" + (sx + p / 2 + h) + " 0"
+                                                                   + " L" + (sx + h) + " 0 Z "
+                                                            }
+                                                            return d
+                                                        }
+                                                    }
+                                                }
+
+                                                NumberAnimation on x {
+                                                    from: -thumbAnalyzingBorder.period
+                                                    to: 0
+                                                    duration: 1800
+                                                    loops: Animation.Infinite
+                                                    running: thumbAnalyzingBorder.visible
+                                                             && thumbAnalyzingBorder.Window.window !== null
+                                                             && thumbAnalyzingBorder.Window.visibility !== Window.Hidden
+                                                             && thumbAnalyzingBorder.Window.visibility !== Window.Minimized
+                                                }
+                                            }
+                                        }
+
+                                        // Keep the inner 32x32 masked with card background while a new live jacket loads
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            color: Theme.bgCard
+                                            visible: thumbAnalyzingBorder.visible
+                                        }
                                         
                                         Image {
                                             id: thumbnailImg
@@ -1113,10 +1359,19 @@ Item {
 
                                         ToolTip {
                                             id: titleTip
+                                            objectName: "thumbTitleTip"
                                             visible: thumbMouseArea.containsMouse && text !== ""
                                             delay: 100
                                             
-                                            text: (pinRow.arcaeaId && statsHandler) ? statsHandler.getSongTitleForDifficulty(pinRow.arcaeaId, modelData.code) : ""
+                                            property bool hovering: thumbMouseArea.containsMouse
+                                            property string songTitle: (pinRow.arcaeaId && statsHandler) ? statsHandler.getSongTitleForDifficulty(pinRow.arcaeaId, modelData.code) : ""
+                                            // Play count mode: this year's play count on a second line (queried on hover only)
+                                            text: {
+                                                if (songTitle === "" || pinRow.rowMode === "normal" || !hovering)
+                                                    return songTitle
+                                                var plays = analysisHandler.getYearlyPlayCount(pinRow.arcaeaId, modelData.code)
+                                                return songTitle + "\n" + qsTr("This year: %1 plays").arg(plays)
+                                            }
                                             
                                             contentItem: Text {
                                                 text: titleTip.text
@@ -1175,10 +1430,184 @@ Item {
                                                                        (isPlayCountMode && isWebPageOpen && countTotal > 0) ||
                                                                        (isWebPageOpen && hasTotal && !hasPinInfo)
 
+                                        // --- Play count mode (A: countIdle, B: countLive): two half-width value columns ---
+                                        RowLayout {
+                                            id: countValueRow
+                                            objectName: "countValueRow"
+                                            anchors.fill: parent
+                                            visible: pinRow.rowMode !== "normal"
+                                            spacing: 12
+
+                                            readonly property bool live: pinRow.rowMode === "countLive"
+                                            readonly property var completion: pinRow.countCompletion
+                                            readonly property string todayText: {
+                                                var d = new Date()
+                                                var mm = String(d.getMonth() + 1).padStart(2, "0")
+                                                var dd = String(d.getDate()).padStart(2, "0")
+                                                var hh = String(d.getHours()).padStart(2, "0")
+                                                var mi = String(d.getMinutes()).padStart(2, "0")
+                                                return d.getFullYear() + "-" + mm + "-" + dd + " " + hh + ":" + mi
+                                            }
+
+                                            // Column A: completion date
+                                            Text {
+                                                objectName: "countValueColumnA"
+                                                Layout.fillWidth: true
+                                                Layout.preferredWidth: 1
+                                                Layout.fillHeight: true
+                                                horizontalAlignment: Text.AlignLeft
+                                                verticalAlignment: Text.AlignVCenter
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 12
+                                                text: {
+                                                    var c = countValueRow.completion
+                                                    if (countValueRow.live && pinRow.liveState === "done")
+                                                        return (c && c.thisYear) ? c.date : countValueRow.todayText
+                                                    return c ? c.date : "-"
+                                                }
+                                                color: {
+                                                    var c = countValueRow.completion
+                                                    if (countValueRow.live && pinRow.liveState === "done") return Theme.textPrimary
+                                                    return (c && c.thisYear) ? Theme.textPrimary : Theme.textMuted
+                                                }
+                                            }
+
+                                            // Column B: elapsed (A) or progress (B)
+                                            Text {
+                                                objectName: "countValueColumnB"
+                                                Layout.fillWidth: true
+                                                Layout.preferredWidth: 1
+                                                Layout.fillHeight: true
+                                                horizontalAlignment: Text.AlignLeft
+                                                verticalAlignment: Text.AlignVCenter
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 12
+                                                // The only emphasized value: the progress of an analyzing row
+                                                font.bold: pinRow.isLiveAnalyzing
+                                                readonly property bool showDoneIcon: countValueRow.live && pinRow.liveState === "done"
+                                                leftPadding: showDoneIcon ? 16 : 0
+                                                text: {
+                                                    var c = countValueRow.completion
+                                                    if (!countValueRow.live)
+                                                        return c ? c.ago : qsTr("Not yet")
+                                                    switch (pinRow.liveState) {
+                                                    case "done": return qsTr("Just completed")
+                                                    case "analyzing": return qsTr("Analyzing · %1 / %2").arg(pinRow.countChecked).arg(pinRow.countTotal)
+                                                    case "waitingDone": return qsTr("Waiting · previously completed")
+                                                    default: return qsTr("Waiting")
+                                                    }
+                                                }
+                                                color: {
+                                                    var c = countValueRow.completion
+                                                    if (!countValueRow.live)
+                                                        return (c && c.thisYear) ? Theme.textPrimary : Theme.textMuted
+                                                    return (pinRow.liveState === "done" || pinRow.liveState === "analyzing")
+                                                        ? Theme.textPrimary : Theme.textMuted
+                                                }
+
+                                                // "Just completed": check icon before the label
+                                                UiIcon {
+                                                    objectName: "countDoneIcon"
+                                                    visible: parent.showDoneIcon
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    name: "check"
+                                                    size: 12
+                                                    color: Theme.textPrimary
+                                                }
+                                            }
+                                        }
+
+                                        // B: thin progress bar under both columns (row height unchanged)
+                                        Rectangle {
+                                            id: countProgressTrack
+                                            objectName: "countProgressTrack"
+                                            visible: pinRow.rowMode === "countLive"
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            anchors.bottomMargin: 7
+                                            height: 4
+                                            radius: 2
+                                            color: Theme.borderCard
+                                            clip: true
+
+                                            Rectangle {
+                                                id: countProgressFill
+                                                objectName: "countProgressFill"
+                                                height: parent.height
+                                                radius: 2
+                                                color: modelData.color
+                                                opacity: pinRow.liveState === "waitingDone" ? 0.35 : 1
+                                                width: {
+                                                    switch (pinRow.liveState) {
+                                                    case "done":
+                                                        return parent.width
+                                                    case "waitingDone":
+                                                        // full (dimmed) bar unless this session already read part of it
+                                                        return pinRow.countTotal > 0 ? parent.width * pinRow.countRatio : parent.width
+                                                    default:
+                                                        // analyzing, or a waiting row with partial progress from this session
+                                                        return parent.width * pinRow.countRatio
+                                                    }
+                                                }
+                                                clip: true
+
+                                                // Moving stripes while analyzing (stops when the window is not shown)
+                                                Item {
+                                                    id: stripeLayer
+                                                    objectName: "countProgressStripes"
+                                                    anchors.fill: parent
+                                                    visible: pinRow.isLiveAnalyzing
+                                                    readonly property int period: 8
+
+                                                    Canvas {
+                                                        id: stripeCanvas
+                                                        y: 0
+                                                        width: parent.width + stripeLayer.period
+                                                        height: parent.height
+                                                        property color stripeColor: Theme.alpha(Theme.bgCard, 0.45)
+                                                        onStripeColorChanged: requestPaint()
+                                                        onWidthChanged: requestPaint()
+                                                        onPaint: {
+                                                            var ctx = getContext("2d")
+                                                            ctx.reset()
+                                                            ctx.fillStyle = String(stripeColor)
+                                                            var p = stripeLayer.period
+                                                            for (var sx = -height; sx < width + height; sx += p) {
+                                                                ctx.beginPath()
+                                                                ctx.moveTo(sx, height)
+                                                                ctx.lineTo(sx + p / 2, height)
+                                                                ctx.lineTo(sx + p / 2 + height, 0)
+                                                                ctx.lineTo(sx + height, 0)
+                                                                ctx.closePath()
+                                                                ctx.fill()
+                                                            }
+                                                        }
+
+                                                        NumberAnimation on x {
+                                                            from: -stripeLayer.period
+                                                            to: 0
+                                                            duration: 600
+                                                            loops: Animation.Infinite
+                                                            running: stripeLayer.visible
+                                                                     && stripeLayer.Window.window !== null
+                                                                     && stripeLayer.Window.window.visibility !== Window.Hidden
+                                                                     && stripeLayer.Window.window.visibility !== Window.Minimized
+                                                        }
+                                                    }
+                                                }
+
+                                                Behavior on width { NumberAnimation { duration: 200 } }
+                                            }
+                                        }
+
                                         // Date Display Row (when not showing progress bar)
                                         RowLayout {
+                                            id: normalDateRow
+                                            objectName: "normalDateRow"
                                             anchors.fill: parent
-                                            visible: !progressContainer.showProgressBar
+                                            visible: pinRow.rowMode === "normal" && !progressContainer.showProgressBar
                                             spacing: 24
                                             
                                             // Last Played Date (yyyy-mm-dd HH:mm)
@@ -1206,7 +1635,7 @@ Item {
                                         // Progress Bar Row
                                         RowLayout {
                                             anchors.fill: parent
-                                            visible: progressContainer.showProgressBar
+                                            visible: pinRow.rowMode === "normal" && progressContainer.showProgressBar
                                             spacing: 8
                                             
                                             // Bar Track

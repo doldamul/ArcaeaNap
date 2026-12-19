@@ -3,3 +3,8 @@ GridSyncedFlickable 1.0 GridSyncedFlickable.qml
 PackTopRecordsCard 1.0 PackTopRecordsCard.qml
 MaskedImageLayer 1.0 MaskedImageLayer.qml
 BlurredBackdrop 1.0 BlurredBackdrop.qml
+RecapIconButton 1.0 RecapIconButton.qml
+IconSnow 1.0 IconSnow.qml
+RecapSlide 1.0 RecapSlide.qml
+RecapSnow 1.0 RecapSnow.qml
+RecapPromoBorder 1.0 RecapPromoBorder.qml
