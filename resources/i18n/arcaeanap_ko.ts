@@ -12,7 +12,7 @@
 <context>
     <name>AnalysisHandler</name>
     <message>
-        <location filename="../../handlers/analysis_handler.py" line="+243"/>
+        <location filename="../../handlers/analysis_handler.py" line="+244"/>
         <source>Last year</source>
         <translation>작년</translation>
     </message>
@@ -30,7 +30,7 @@
 <context>
     <name>ArcaeaOnlineAnalyzer</name>
     <message>
-        <location filename="../../utils/web_arcaeaonline.py" line="+511"/>
+        <location filename="../../utils/web_arcaeaonline.py" line="+518"/>
         <source>Play Count Analyze Mode: ON</source>
         <translation>플레이 횟수 분석 모드: 켬</translation>
     </message>
@@ -67,7 +67,7 @@
         <translation>사용자가 브라우저를 닫았습니다.</translation>
     </message>
     <message>
-        <location line="+342"/>
+        <location line="+343"/>
         <source>Loading saved login session...</source>
         <translation>저장된 로그인 세션 불러오는 중...</translation>
     </message>
@@ -117,7 +117,7 @@
         <translation>프로필 데이터가 업데이트되었습니다.</translation>
     </message>
     <message>
-        <location line="+136"/>
+        <location line="+155"/>
         <source>Synchronization status updated</source>
         <translation>동기화 상태가 업데이트되었습니다.</translation>
     </message>
@@ -132,7 +132,7 @@
         <translation>새로운 기록이 없습니다.</translation>
     </message>
     <message>
-        <location line="+61"/>
+        <location line="+63"/>
         <source>Page is empty.</source>
         <translation>페이지가 비어 있습니다.</translation>
     </message>
@@ -157,7 +157,7 @@
         <translation>새 플레이 기록이 감지되어 세션이 새로고침되었습니다.</translation>
     </message>
     <message>
-        <location line="+201"/>
+        <location line="+245"/>
         <source>Downloading %1 thumbnails...</source>
         <translation>썸네일 %1개 다운로드 중...</translation>
     </message>
@@ -734,12 +734,12 @@
     </message>
     <message>
         <location line="+7"/>
-        <location line="+1621"/>
+        <location line="+1617"/>
         <source>%1 MAX</source>
         <translation>이론치 %1개</translation>
     </message>
     <message>
-        <location line="-1616"/>
+        <location line="-1612"/>
         <location line="+3"/>
         <location line="+56"/>
         <location line="+3"/>
@@ -779,7 +779,7 @@
 <context>
     <name>RecapSlide</name>
     <message>
-        <location filename="../../ui/RecapSlide.qml" line="+90"/>
+        <location filename="../../ui/RecapSlide.qml" line="+94"/>
         <source>%1 h %2 min</source>
         <translation>%1시간 %2분</translation>
     </message>
@@ -799,7 +799,7 @@
         <translation>%1분</translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+10"/>
         <source>Midnight</source>
         <translation>자정</translation>
     </message>
@@ -954,7 +954,7 @@
         <translation>끝없이 쫓아간 채보</translation>
     </message>
     <message>
-        <location line="+1699"/>
+        <location line="+1675"/>
         <source>%1 record calendar</source>
         <translation>%1년 기록 달력</translation>
     </message>
@@ -964,13 +964,13 @@
         <translation>최다 갱신</translation>
     </message>
     <message>
-        <location line="-1983"/>
+        <location line="-1952"/>
         <location line="+4"/>
         <source>Recorded on %1</source>
         <translation>%1 기록</translation>
     </message>
     <message>
-        <location line="+132"/>
+        <location line="+125"/>
         <source>Chart of the year - Persistence</source>
         <translation>올해의 채보 - 끈기 부문</translation>
     </message>
@@ -990,7 +990,7 @@
         <translation>올해의 채보 - 소화제 부문</translation>
     </message>
     <message>
-        <location line="+255"/>
+        <location line="+232"/>
         <source>Recap %1</source>
         <translation>Recap %1</translation>
     </message>
@@ -1020,7 +1020,7 @@
         <translation>올해의 플레이어 유형</translation>
     </message>
     <message>
-        <location line="+260"/>
+        <location line="+259"/>
         <source>Play potential %1</source>
         <translation>곡 포텐셜 %1</translation>
     </message>
@@ -1108,12 +1108,12 @@
         <translation>기록 갱신이 가장 많았던 시간대</translation>
     </message>
     <message>
-        <location line="-732"/>
+        <location line="-731"/>
         <source>charts played</source>
         <translation>플레이한 채보</translation>
     </message>
     <message>
-        <location line="-952"/>
+        <location line="-922"/>
         <source>Based on play count analysis</source>
         <translation>플레이 횟수 분석 기준</translation>
     </message>
@@ -1124,7 +1124,7 @@
         <translation>ArcaeaNap 갱신 기준</translation>
     </message>
     <message>
-        <location line="+1045"/>
+        <location line="+1015"/>
         <source>Plays by difficulty</source>
         <translation>난이도별 플레이</translation>
     </message>
@@ -1149,7 +1149,7 @@
         <translation>가장 자주 플레이한 레벨</translation>
     </message>
     <message>
-        <location line="+150"/>
+        <location line="+149"/>
         <source>%1 points</source>
         <translation>%1점</translation>
     </message>
@@ -1927,7 +1927,7 @@ Memory</source>
 <context>
     <name>Theme</name>
     <message>
-        <location filename="../../ui/Theme.qml" line="+227"/>
+        <location filename="../../ui/Theme.qml" line="+230"/>
         <source>Uncategorized</source>
         <translation>미분류</translation>
     </message>
@@ -1961,7 +1961,7 @@ Memory</source>
 <context>
     <name>UpdateHandler</name>
     <message>
-        <location filename="../../handlers/update_handler.py" line="+118"/>
+        <location filename="../../handlers/update_handler.py" line="+130"/>
         <source>Downloading…</source>
         <translation>다운로드 중…</translation>
     </message>
@@ -2024,7 +2024,7 @@ Memory</source>
 <context>
     <name>UpdateService</name>
     <message>
-        <location filename="../../services/update_service.py" line="+79"/>
+        <location filename="../../services/update_service.py" line="+81"/>
         <source>GitHub rate limit reached. Please try again shortly.</source>
         <translation>GitHub 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.</translation>
     </message>
@@ -2049,7 +2049,7 @@ Memory</source>
         <translation>업데이트 확인 중 오류: %1</translation>
     </message>
     <message>
-        <location line="+97"/>
+        <location line="+115"/>
         <source>Version v%1 is available.</source>
         <translation>v%1 버전을 사용할 수 있습니다.</translation>
     </message>
@@ -2067,7 +2067,7 @@ Memory</source>
         <translation>정보</translation>
     </message>
     <message>
-        <location line="+125"/>
+        <location line="+145"/>
         <source>Version %1</source>
         <translation>버전 %1</translation>
     </message>
@@ -2087,88 +2087,114 @@ Memory</source>
         <translation>저장소: %1</translation>
     </message>
     <message>
-        <location line="+15"/>
-        <source>Updates</source>
-        <translation>업데이트</translation>
-    </message>
-    <message>
-        <location line="+35"/>
-        <source>Checking</source>
-        <translation>확인 중</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Update available</source>
-        <translation>업데이트 있음</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Downloading</source>
-        <translation>다운로드 중</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Downloaded</source>
-        <translation>다운로드 완료</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Up to date</source>
-        <translation>최신 버전</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Error</source>
-        <translation>오류</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Not checked</source>
-        <translation>확인 안 함</translation>
-    </message>
-    <message>
-        <location line="+28"/>
-        <location line="+6"/>
+        <location line="+130"/>
         <source>Check for Updates</source>
         <translation>업데이트 확인</translation>
     </message>
     <message>
-        <location line="-4"/>
+        <location line="-6"/>
         <source>Download</source>
         <translation>다운로드</translation>
     </message>
     <message>
+        <location line="-53"/>
+        <source>Checking for updates…</source>
+        <translation>업데이트 확인 중…</translation>
+    </message>
+    <message>
         <location line="+1"/>
+        <source>Update v%1</source>
+        <translation>v%1 업데이트</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Downloading v%1</source>
+        <translation>v%1 다운로드 중</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>v%1 is ready to install</source>
+        <translation>v%1 설치 준비 완료</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>You&apos;re up to date</source>
+        <translation>최신 버전 사용 중</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Couldn&apos;t update</source>
+        <translation>업데이트하지 못했습니다</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Couldn&apos;t check for updates</source>
+        <translation>업데이트를 확인하지 못했습니다</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Not checked for updates yet</source>
+        <translation>아직 업데이트를 확인하지 않았습니다</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Released %1</source>
+        <translation>%1 출시</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>The app will close and reopen</source>
+        <translation>앱이 종료된 뒤 다시 열립니다</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The app will restart shortly</source>
+        <translation>곧 앱이 다시 시작됩니다</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>What&apos;s new in v%1</source>
+        <translation>v%1 변경 사항</translation>
+    </message>
+    <message>
+        <location line="+20"/>
         <source>Cancel</source>
         <translation>취소</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Install &amp;&amp; Restart</source>
+        <location line="+2"/>
+        <source>Install &amp; Restart</source>
         <translation>설치 후 재시작</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+2"/>
+        <source>Try Again</source>
+        <translation>다시 확인</translation>
+    </message>
+    <message>
+        <location line="+93"/>
+        <source>View on GitHub</source>
+        <translation>GitHub에서 보기</translation>
+    </message>
+    <message>
+        <location line="-147"/>
+        <location line="+53"/>
         <source>Installing…</source>
         <translation>설치 중…</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="-1"/>
+        <location line="+103"/>
         <source>Show in Folder</source>
         <translation>폴더에서 보기</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="-127"/>
         <source>In-app install isn&apos;t supported in dev builds. Use &apos;Show in Folder&apos; to install manually.</source>
         <translation>개발 빌드에서는 앱 내 설치를 지원하지 않습니다. &apos;폴더에서 보기&apos;로 직접 설치하세요.</translation>
     </message>
     <message>
-        <location line="+46"/>
-        <source>View releases</source>
-        <translation>릴리스 보기</translation>
-    </message>
-    <message>
-        <location line="+11"/>
+        <location line="+204"/>
         <source>Third-Party Licenses &amp; Notices</source>
         <translation>서드파티 라이선스 및 고지</translation>
     </message>
@@ -2281,10 +2307,10 @@ Synchronization</source>
     </message>
     <message>
         <location line="+24"/>
-        <source>Arcaea Online resets &apos;Yearly Play Count&apos; data annually on Jan 1st (00:00 GMT).
+        <source>Arcaea Online resets &apos;Yearly Play Count&apos; data annually around Jan 1st.
 
 </source>
-        <translation>Arcaea Online은 매년 1월 1일(00:00 GMT)에 &apos;연간 플레이 횟수&apos; 데이터를 초기화합니다.
+        <translation>Arcaea Online은 매년 1월 1일 무렵 &apos;연간 플레이 횟수&apos; 데이터를 초기화합니다.
 
 </translation>
     </message>
@@ -2479,12 +2505,17 @@ Synchronization</source>
 <context>
     <name>main</name>
     <message>
-        <location filename="../../ui/main.qml" line="+317"/>
+        <location filename="../../ui/main.qml" line="+384"/>
         <source>New update available</source>
         <translation>새 업데이트</translation>
     </message>
     <message>
-        <location line="+146"/>
+        <location line="+82"/>
+        <source>Consultant Sheet</source>
+        <translation>컨설턴트 시트</translation>
+    </message>
+    <message>
+        <location line="+66"/>
         <source>Home</source>
         <translation>홈</translation>
     </message>
@@ -2622,7 +2653,7 @@ Synchronization</source>
         <translation>Recap</translation>
     </message>
     <message>
-        <location line="+606"/>
+        <location line="+673"/>
         <source>Logo</source>
         <translation>로고</translation>
     </message>
@@ -2632,12 +2663,12 @@ Synchronization</source>
         <translation>포텐셜</translation>
     </message>
     <message>
-        <location line="-8"/>
+        <location line="-9"/>
         <source>Name</source>
         <translation>닉네임</translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+25"/>
         <source>Exclude Memory Archive</source>
         <translation>Memory Archive 제외</translation>
     </message>
@@ -2974,16 +3005,7 @@ Recommended for multi-client setups.</source>
         <translation>플레이 횟수 분석 모드</translation>
     </message>
     <message>
-        <location line="+24"/>
-        <source>Arcaea Online resets &apos;Yearly Play Count&apos; data annually on Jan 1st (00:00 GMT).
-
-</source>
-        <translation>Arcaea Online은 매년 1월 1일(00:00 GMT)에 &apos;연간 플레이 횟수&apos; 데이터를 초기화합니다.
-
-</translation>
-    </message>
-    <message>
-        <location line="+1"/>
+        <location line="+25"/>
         <source>Normally, the analyzer updates play count of a record only when a new score is found, for ensuring record consistency and preventing server strain. Enable this mode to temporarily bypass limits and update play counts for ALL songs.
 </source>
         <translation>기록의 일관성 및 서버 부담 경감 등을 이유로, 평소에는 새 점수가 발견된 기록에 한해 플레이 횟수를 갱신합니다. 이 모드를 켜면 일시적으로 해당 제한을 풀고 모든 곡의 플레이 횟수를 갱신합니다.
@@ -3051,7 +3073,16 @@ Recommended for multi-client setups.</source>
         <translation>통계</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="-194"/>
+        <source>Arcaea Online resets &apos;Yearly Play Count&apos; data annually around Jan 1st.
+
+</source>
+        <translation>Arcaea Online은 매년 1월 1일 무렵 &apos;연간 플레이 횟수&apos; 데이터를 초기화합니다.
+
+</translation>
+    </message>
+    <message>
+        <location line="+199"/>
         <source>Best Potential Mark</source>
         <translation>상위 포텐셜 등수 표시</translation>
     </message>

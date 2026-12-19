@@ -56,6 +56,18 @@ class UpdateHandler(QObject):
         return self._latest_version
 
     @pyqtProperty(str, notify=stateChanged)
+    def releaseNotesEn(self) -> str:
+        return update_service.notes_for_language(self._latest.body if self._latest else None, "en")
+
+    @pyqtProperty(str, notify=stateChanged)
+    def releaseNotesKo(self) -> str:
+        return update_service.notes_for_language(self._latest.body if self._latest else None, "ko")
+
+    @pyqtProperty(str, notify=stateChanged)
+    def releaseDate(self) -> str:
+        return update_service.release_date(self._latest.published_at if self._latest else None)
+
+    @pyqtProperty(str, notify=stateChanged)
     def releaseUrl(self) -> str:
         return self._release_url
 

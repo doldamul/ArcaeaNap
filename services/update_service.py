@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import datetime
 import hashlib
 import os
+import re
 import sys
 import time
 
@@ -106,6 +108,26 @@ def _parse_release(data: dict) -> LatestRelease:
         published_at=data.get("published_at"),
         assets=assets,
     )
+
+
+def notes_for_language(body: str | None, lang: str) -> str:
+    """Release bodies are written as English, a `---` line, then Korean. Anything else is shown whole."""
+    text = (body or "").replace("\r\n", "\n").strip()
+    # Qt's Markdown indents block quotes and the lists inside them far too deep for this narrow card.
+    text = re.sub(r"(?m)^[ \t]*>[ \t]?", "", text)
+    parts = re.split(r"(?m)^[ \t]*-{3,}[ \t]*$", text, maxsplit=1)
+    if len(parts) == 2 and re.search("[가-힣]", parts[1]):
+        return parts[1 if lang == "ko" else 0].strip()
+    return text
+
+
+def release_date(published_at: str | None) -> str:
+    """GitHub's UTC timestamp as a local yyyy-mm-dd, "" when missing."""
+    try:
+        moment = datetime.datetime.fromisoformat((published_at or "").replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    return moment.astimezone().date().isoformat()
 
 
 def fetch_latest_release() -> LatestRelease:
