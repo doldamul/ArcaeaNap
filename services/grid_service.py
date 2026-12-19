@@ -1378,7 +1378,7 @@ def _pack_payload(pack: Dict[str, Any]) -> Dict[str, Any]:
     pot = pack.get("top_potential") or {}
     pot_val = float(pot.get("potential") or pot.get("value") or 0.0)
     best_ptt = (
-        _pack_record("best_ptt", f"{pot_val:.2f}", pot.get("song_title", ""), pot.get("diff_color_tag", ""),
+        _pack_record("best_ptt", f"{pot_val:.4f}", pot.get("song_title", ""), pot.get("diff_color_tag", ""),
                      pot.get("level_str", ""), pot.get("jacket_path", ""),
                      str(pot.get("song_id") or ""), int(pot.get("diff_index", -1) if pot.get("diff_index") is not None else -1),
                      _pack_rec_db_id(pot))

@@ -213,6 +213,15 @@ ApplicationWindow {
         }
     }
 
+    // The left group (brand, update notice, sheet link) would reach the centered tabs: only the
+    // notice shrinks. Judged by its full width: reading the compact one would flip the result back and forth.
+    readonly property bool updateNoticeCompact: {
+        var end = brandContainer.x + brandContainer.width
+        if (updateNotice.visible) end += 12 + updateNotice.fullWidth
+        if (sheetLinkButton.visible) end += 12 + sheetLinkButton.width
+        return end + 12 > menuContainer.x + centerWrapper.x
+    }
+
     // --- 통합 상단 네비게이션 바 ---
     // On macOS with ExpandedClientAreaHint, children start at SafeArea top.
     // Extend the navBar upward into the title bar area so there's no gap.
@@ -292,37 +301,95 @@ ApplicationWindow {
         }
 
         // 1-b. 업데이트 알림 (브랜드 우측, available일 때만)
+        // 탭(정중앙 고정)에 닿을 만큼 자리가 모자라면 종 아이콘만 남기고, 마우스를 올리면 제자리에서 펼쳐 그린다.
         Item {
             id: updateNotice
+            readonly property real fullWidth: 28 + noticeText.implicitWidth + 11
             visible: !!updateHandler && updateHandler.phase === "available"
             onVisibleChanged: Qt.callLater(window.updateNativeDragRegions)
             anchors.left: brandContainer.right
             anchors.leftMargin: 12
             anchors.verticalCenter: navBarContent.verticalCenter
-            width: noticeRow.implicitWidth
+            width: window.updateNoticeCompact ? 28 : fullWidth
             height: 28
+            onWidthChanged: Qt.callLater(window.updateNativeDragRegions)
+            z: noticeReveal.visible ? 2 : 0
 
-            Row {
-                id: noticeRow
+            // Backdrop that hides the tabs if the expanded text reaches them. Paint only: the
+            // item's width, click area and native drag region stay compact.
+            Item {
+                id: noticeReveal
+                objectName: "updateNoticeReveal"
+                width: updateNotice.fullWidth + 8 + 24
+                height: 32
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
+                opacity: window.updateNoticeCompact && noticeMouse.containsMouse ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 120 } }
 
                 Rectangle {
-                    width: 8; height: 8; radius: 4
-                    color: Theme.accent
+                    width: parent.width - 24
+                    height: parent.height
+                    color: Theme.bgCard
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    width: 24
+                    height: parent.height
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: Theme.bgCard }
+                        GradientStop { position: 1.0; color: Theme.alpha(Theme.bgCard, 0) }
+                    }
+                }
+            }
+
+            // Circle around the bell when compact; grows into the full pill on hover.
+            Rectangle {
+                id: noticePill
+                width: window.updateNoticeCompact
+                       ? 28 + (updateNotice.fullWidth - 28) * noticeReveal.opacity : updateNotice.fullWidth
+                height: 28
+                radius: 14
+                color: Theme.noticeBg
+                clip: true
+
+                UiIcon {
+                    id: noticeBell
+                    x: 6
                     anchors.verticalCenter: parent.verticalCenter
+                    name: "bell_filled"
+                    size: 16
+                    color: Theme.accent
+
+                    // Unread dot with a gap cut out of the bell.
+                    Rectangle {
+                        x: 8.3; y: -0.7
+                        width: 8; height: 8; radius: 4
+                        color: Theme.noticeBg
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            anchors.alignWhenCentered: false
+                            width: 5.4; height: 5.4; radius: 2.7
+                            color: Theme.noticeDot
+                        }
+                    }
                 }
                 Text {
-                    visible: window.width >= 800
+                    id: noticeText
+                    x: 28
+                    anchors.verticalCenter: parent.verticalCenter
+                    opacity: window.updateNoticeCompact ? noticeReveal.opacity : 1
                     text: qsTr("New update available")
                     color: Theme.accent
                     font.bold: true
                     font.pixelSize: 13
-                    anchors.verticalCenter: parent.verticalCenter
                 }
             }
 
             MouseArea {
+                id: noticeMouse
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
@@ -373,7 +440,9 @@ ApplicationWindow {
             }
             anchors.verticalCenter: navBarContent.verticalCenter
             width: sheetLinkRow.implicitWidth + 16
+            opacity: 1 - noticeReveal.opacity   // the expanded notice would leave a cut-off tail of the link
             height: 28
+            onWidthChanged: Qt.callLater(window.updateNativeDragRegions)
             radius: 8
             color: "transparent"
 
@@ -394,7 +463,7 @@ ApplicationWindow {
                     smooth: true
                 }
                 Text {
-                    text: "Consultant Sheet"
+                    text: qsTr("Consultant Sheet")
                     color: sheetLinkMouse.containsMouse ? Theme.accentHover : Theme.textSecondary
                     font.bold: true
                     font.pixelSize: 14

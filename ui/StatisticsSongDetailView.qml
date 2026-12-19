@@ -151,7 +151,7 @@ ColumnLayout {
                                 Rectangle {
                                     id: backBarScrimRect
                                     // Stays on the card's rounded top; only the gradient and the row move, so nothing shows outside the corners.
-                                    readonly property color scrim: Theme.isDarkMode ? Qt.rgba(0.05, 0.05, 0.12, 0.45) : Qt.rgba(1, 1, 1, 0.50)
+                                    readonly property color scrim: Theme.backBarScrim
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     height: parent.height + (isNarrow ? 0 : 20)
@@ -203,12 +203,12 @@ ColumnLayout {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     name: "arrow_left"
                                                     size: 13
-                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                    color: backToPackMouse.containsMouse ? Theme.backBarTextHover : Theme.backBarText
                                                 }
                                                 Text {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: qsTr("Back to Pack Dashboard")
-                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                    color: backToPackMouse.containsMouse ? Theme.backBarTextHover : Theme.backBarText
                                                     font.bold: true
                                                     font.pixelSize: 13
                                                 }
@@ -229,12 +229,12 @@ ColumnLayout {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     name: "arrow_left"
                                                     size: 13
-                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                    color: backToPackMouse.containsMouse ? Theme.backBarTextHover : Theme.backBarText
                                                 }
                                                 Text {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: qsTr("Back to Grid")
-                                                    color: backToPackMouse.containsMouse ? Theme.accentHover : Theme.accent
+                                                    color: backToPackMouse.containsMouse ? Theme.backBarTextHover : Theme.backBarText
                                                     font.bold: true
                                                     font.pixelSize: 13
                                                 }

@@ -77,7 +77,7 @@ Rectangle {
         if (!rec) return "-"
         if (cardRoot.kind === "potential") {
             var pv = rec.potential !== undefined ? rec.potential : rec.value
-            return (pv !== undefined && pv > 0) ? Number(pv).toFixed(2) : "-"
+            return (pv !== undefined && pv > 0) ? Number(pv).toFixed(4) : "-"
         }
         if (cardRoot.kind === "score") {
             var sv = rec.score !== undefined ? rec.score : rec.value

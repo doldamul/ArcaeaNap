@@ -39,6 +39,10 @@ QtObject {
 
     // Text rendered over the statistics detail header image.
     property color detailHeaderTitle: "#FFFFFF"
+    // Back bar over the header image: the same in both themes.
+    readonly property color backBarScrim: Qt.rgba(0.05, 0.05, 0.12, 0.45)
+    readonly property color backBarText: "#B388FF"
+    readonly property color backBarTextHover: "#D1B3FF"
     property color detailHeaderArtist: isDarkMode ? "#C8C8C8" : "#CCCCCC"
     property color detailHeaderPlayCount: isDarkMode ? "#D8D8D8" : "#CCCCCC"
 
@@ -425,6 +429,9 @@ QtObject {
     
     // Dots
     property color dotClosed: isDarkMode ? "#FF6B6B" : "#FF6B6B"
+    // Title-bar update notice: opaque, so the bell's dot can cut a gap in the same color.
+    property color noticeBg: mixColor(bgCard, accent, isDarkMode ? 0.18 : 0.10)
+    property color noticeDot: isDarkMode ? "#FFB74D" : "#F57C00"
     property color dotAnalyzing: isDarkMode ? "#FFB74D" : "#FFB74D"
     property color dotReady: isDarkMode ? "#00FF00" : "#00FF00"
     property color dotInactive: isDarkMode ? "#555555" : "#CCCCCC"

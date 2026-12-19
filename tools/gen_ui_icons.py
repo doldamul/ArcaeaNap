@@ -45,6 +45,7 @@ ICONS = [
     ("heart_filled", "fill", "heart"),
     ("star_filled", "fill", "star"),
     ("play_filled", "fill", "play"),
+    ("bell_filled", "fill", "bell"),
 ]
 # Visual size compensation (drawing shrinks inside the unchanged layout box). The Lucide heart's ink
 # spans ~0.92 of its box while the ♥/♡ glyphs it replaces span ~0.8 of the font size.
