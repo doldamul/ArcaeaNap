@@ -42,6 +42,8 @@ def _signature(scores: list[dict]) -> frozenset:
 class ScoreResponseLog:
     def __init__(self):
         self._entries: deque[tuple[frozenset, int]] = deque(maxlen=MAX_RESPONSES)
+        self._clock_offset = 0     # server clock minus this PC's clock, ms
+        self.clock_known = False   # whether a response has told the server's time yet
 
     def handle_response(self, response) -> None:
         """Playwright "response" listener. Never raises."""
@@ -55,10 +57,22 @@ class ScoreResponseLog:
             scores = _find_scores(response.json())
             if not scores:
                 return
-            self._entries.append((_signature(scores), self._server_time(headers) or received_at))
+            server_time = self._server_time(headers)
+            if server_time:
+                self._clock_offset = server_time - received_at
+                self.clock_known = True
+            self._entries.append((_signature(scores), server_time or received_at + self._clock_offset))
         except Exception:
             # Unreadable responses stay unmatched; the page is then treated as inexact.
             pass
+
+    def server_now(self) -> int:
+        """Current time by the server's clock, as of the last response. This PC's clock before the first one."""
+        return int(time.time() * 1000) + self._clock_offset
+
+    def clear(self) -> None:
+        """Forget the responses, so that later pages cannot match them. The clock offset stays."""
+        self._entries.clear()
 
     @staticmethod
     def _server_time(headers: dict) -> int | None:

@@ -30,7 +30,7 @@
 <context>
     <name>ArcaeaOnlineAnalyzer</name>
     <message>
-        <location filename="../../utils/web_arcaeaonline.py" line="+518"/>
+        <location filename="../../utils/web_arcaeaonline.py" line="+516"/>
         <source>Play Count Analyze Mode: ON</source>
         <translation>플레이 횟수 분석 모드: 켬</translation>
     </message>
@@ -40,12 +40,12 @@
         <translation>플레이 횟수 분석 모드: 끔</translation>
     </message>
     <message>
-        <location line="+58"/>
+        <location line="+60"/>
         <source>Initializing browser...</source>
         <translation>브라우저 초기화 중...</translation>
     </message>
     <message>
-        <location line="+124"/>
+        <location line="+125"/>
         <source>Waiting for first page data...</source>
         <translation>첫 페이지 데이터 대기 중...</translation>
     </message>
@@ -55,7 +55,7 @@
         <translation>플레이 횟수 분석 모드가 변경되어 세션이 새로고침되었습니다.</translation>
     </message>
     <message>
-        <location line="+40"/>
+        <location line="+44"/>
         <location line="+11"/>
         <source>New page detected.</source>
         <translation>새 페이지가 감지되었습니다.</translation>
@@ -117,7 +117,12 @@
         <translation>프로필 데이터가 업데이트되었습니다.</translation>
     </message>
     <message>
-        <location line="+155"/>
+        <location line="+56"/>
+        <source>Yearly play counts are being reset. This page was not saved. Reading restarts from page 1 shortly.</source>
+        <translation>연간 플레이 횟수가 초기화되는 중이라 이 페이지를 저장하지 않았습니다. 잠시 후 1페이지부터 다시 읽습니다.</translation>
+    </message>
+    <message>
+        <location line="+91"/>
         <source>Synchronization status updated</source>
         <translation>동기화 상태가 업데이트되었습니다.</translation>
     </message>
@@ -157,7 +162,12 @@
         <translation>새 플레이 기록이 감지되어 세션이 새로고침되었습니다.</translation>
     </message>
     <message>
-        <location line="+245"/>
+        <location line="+73"/>
+        <source>Yearly play counts were reset. Reading again from page 1.</source>
+        <translation>연간 플레이 횟수가 초기화되어 1페이지부터 다시 읽습니다.</translation>
+    </message>
+    <message>
+        <location line="+164"/>
         <source>Downloading %1 thumbnails...</source>
         <translation>썸네일 %1개 다운로드 중...</translation>
     </message>
@@ -779,7 +789,7 @@
 <context>
     <name>RecapSlide</name>
     <message>
-        <location filename="../../ui/RecapSlide.qml" line="+94"/>
+        <location filename="../../ui/RecapSlide.qml" line="+84"/>
         <source>%1 h %2 min</source>
         <translation>%1시간 %2분</translation>
     </message>
@@ -964,13 +974,13 @@
         <translation>최다 갱신</translation>
     </message>
     <message>
-        <location line="-1952"/>
+        <location line="-1942"/>
         <location line="+4"/>
         <source>Recorded on %1</source>
         <translation>%1 기록</translation>
     </message>
     <message>
-        <location line="+125"/>
+        <location line="+115"/>
         <source>Chart of the year - Persistence</source>
         <translation>올해의 채보 - 끈기 부문</translation>
     </message>
@@ -1113,7 +1123,7 @@
         <translation>플레이한 채보</translation>
     </message>
     <message>
-        <location line="-922"/>
+        <location line="-912"/>
         <source>Based on play count analysis</source>
         <translation>플레이 횟수 분석 기준</translation>
     </message>
@@ -1124,7 +1134,7 @@
         <translation>ArcaeaNap 갱신 기준</translation>
     </message>
     <message>
-        <location line="+1015"/>
+        <location line="+1005"/>
         <source>Plays by difficulty</source>
         <translation>난이도별 플레이</translation>
     </message>
@@ -1889,7 +1899,7 @@ Memory</source>
 <context>
     <name>StatisticsSongDetailView</name>
     <message>
-        <location filename="../../ui/StatisticsSongDetailView.qml" line="+205"/>
+        <location filename="../../ui/StatisticsSongDetailView.qml" line="+210"/>
         <source>Back to Pack Dashboard</source>
         <translation>팩 대시보드로 돌아가기</translation>
     </message>
@@ -2049,7 +2059,7 @@ Memory</source>
         <translation>업데이트 확인 중 오류: %1</translation>
     </message>
     <message>
-        <location line="+115"/>
+        <location line="+117"/>
         <source>Version v%1 is available.</source>
         <translation>v%1 버전을 사용할 수 있습니다.</translation>
     </message>
@@ -2067,7 +2077,7 @@ Memory</source>
         <translation>정보</translation>
     </message>
     <message>
-        <location line="+145"/>
+        <location line="+146"/>
         <source>Version %1</source>
         <translation>버전 %1</translation>
     </message>

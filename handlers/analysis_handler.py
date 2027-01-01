@@ -262,7 +262,7 @@ class AnalysisHandler(QObject):
                 cursor = conn.cursor()
                 latest = CountModeCompletionRepository().latest_by_difficulty(cursor)
                 now = _now()
-                count_year = current_count_year(cursor, int(now.timestamp() * 1000))
+                count_year = current_count_year(int(now.timestamp() * 1000))
             finally:
                 conn.close()
             result = {}
@@ -288,7 +288,7 @@ class AnalysisHandler(QObject):
             conn = sqlite3.connect(db_path)
             try:
                 cursor = conn.cursor()
-                year = current_count_year(cursor, int(_now().timestamp() * 1000))
+                year = current_count_year(int(_now().timestamp() * 1000))
                 return PlayCountRepository().get_yearly_count(cursor, arcaea_id, difficulty, year)
             finally:
                 conn.close()

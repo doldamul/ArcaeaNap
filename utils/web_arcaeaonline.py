@@ -5,11 +5,7 @@ from utils.disrupt import block_pointer_events, restore_pointer_events
 from utils.song_db_builder import relink_songs_db
 from utils.score_response_log import Observation, ScoreResponseLog
 from repositories.score_repository import ScoreRepository, PlayCountRepository, PinRepository, CountModeCompletionRepository
-from repositories.year_boundary_repository import PendingCount, YearBoundaryRepository
-from services.year_boundary import (
-    BoundaryWindow, ChartEvidence, classify_page, current_count_year, narrow, settle_pending,
-    utc_year, window_at, window_of_year,
-)
+from services.year_boundary import SessionState, reset_at, session_state, utc_year
 import contextlib
 import sqlite3
 import time
@@ -47,6 +43,7 @@ ALBUM_JACKET_SELECTOR = "img.album-jacket"
 DIFFICULTY_NAMES = {0: 'pst', 1: 'prs', 2: 'ftr', 3: 'byd', 4: 'etr'}
 # 메인 루프 펌핑 간격(ms). 다른 스레드 플래그 변경 감지 지연의 상한.
 POLL_MS = 100
+YEARLY_RESET_RETRY_SECONDS = 30
 
 
 @dataclass
@@ -147,6 +144,9 @@ class ArcaeaOnline:
         self.page: Optional[Page] = None
         self.thumbnail_collector = ThumbnailCollector()
         self.score_responses = ScoreResponseLog()
+        self._session_started_at: Optional[int] = None    # 페이지를 읽기 시작한 시각(서버 시각 ms)
+        self._session_start_is_pc_time = False             # 서버 시각을 알기 전에 정한 시작 시각이면 True
+        self._yearly_reset_retry_at = 0.0                  # 다시 열기에 실패했을 때 다음 시도(monotonic)
         
         # Repository instances
         self._score_repo = ScoreRepository()
@@ -154,7 +154,6 @@ class ArcaeaOnline:
         self._count_completion_repo = CountModeCompletionRepository()
         self._pending_completions: Set[int] = set()  # 감지됐지만 아직 DB에 기록되지 않은 완료 난이도
         self._pin_repo = PinRepository()
-        self._year_boundary_repo = YearBoundaryRepository()
         
         self.log_callback = None
         self.data_changed_callback = None  # Called when data is saved to DB or thumbnails are saved
@@ -566,6 +565,8 @@ class ArcaeaOnline:
 
     def start(self):
         self._scores_inserted = False
+        self._session_started_at = None
+        self.score_responses.clear()    # 지난 세션의 응답과 짝지어지지 않게 한다
         self.status.is_running = True
         self.status.status = 'login'
         self.notify_status_changed()
@@ -684,6 +685,8 @@ class ArcaeaOnline:
             self.current_sort = None
             self.current_search_text = ''
             self._difficulty_tag = None
+            self._session_started_at = self.score_responses.server_now()
+            self._session_start_is_pc_time = not self.score_responses.clock_known
 
             # 새 브라우저 세션 시작: 이전 세션의 플레이 횟수 진행·방금 완료·완료 기록 상태 초기화
             # (_pending_completions는 미커밋 재시도를 위해 유지)
@@ -718,6 +721,13 @@ class ArcaeaOnline:
                         if not reloaded:
                             self._console_events.append("__AO_PAGE__")
                             
+                        continue
+
+                    if self._reset_session_after_yearly_reset():
+                        _click_analyzing_since = None
+                        if self.status.status == 'analyzing':    # 클릭만 처리된 채 페이지를 옮겼다
+                            self.status.status = 'ready'
+                            self.notify_status_changed()
                         continue
 
                     # 콘솔 이벤트 대기(항상 켜진 핸들러가 deque에 적재 → 유실 없음).
@@ -1396,6 +1406,15 @@ class ArcaeaOnline:
         if not page_data:
             return
         
+        # 횟수가 어느 해 것인지는 저장 시각이 아니라 이 페이지의 응답을 받은 시각으로 정한다.
+        observation = self.score_responses.observe(page_data.scores, self.score_responses.server_now())
+        if not self._may_save(observation):
+            # 진행도에 남기지 않는다. 세션이 리셋된 뒤 다시 읽는다.
+            self._notify_session(QCoreApplication.translate(
+                "ArcaeaOnlineAnalyzer",
+                "Yearly play counts are being reset. This page was not saved. Reading restarts from page 1 shortly."))
+            return
+
         # Session integrity check (date-sorted, non-search only)
         if not page_data.is_search and page_data.is_date_sorted:
             if self._check_session_integrity(page_data):
@@ -1430,9 +1449,6 @@ class ArcaeaOnline:
         self.notify_progress_changed()
         
         # 3. DB 저장
-        # 횟수가 어느 해 것인지는 저장 시각이 아니라 이 페이지의 응답을 받은 시각으로 정한다.
-        observation = self.score_responses.observe(page_data.scores, int(time.time() * 1000))
-        
         mark_write_activity("user_scores_db", "analysis_save")
         with contextlib.closing(sqlite3.connect(self.db_path, timeout=10)) as conn, conn:
             cursor = conn.cursor()
@@ -1442,27 +1458,14 @@ class ArcaeaOnline:
                 # 테이블 생성
                 self._score_repo.ensure_tables(cursor)
                 
-                # 연간 리셋 전후 판정 (새 값을 쓰기 전의 DB와 비교한다)
-                verdicts = {}
-                window = window_at(observation.at)
-                if window:
-                    verdict = classify_page(self._page_evidence(cursor, page_data.scores, window), window)
-                    verdicts[observation.at] = verdict
-                    bounds = self._year_boundary_repo.get_bounds(cursor, window.year)
-                    narrowed = narrow(bounds, verdict, observation.at, observation.exact)
-                    if narrowed != bounds:
-                        self._year_boundary_repo.save_bounds(cursor, window.year, narrowed)
-
                 # INSERT 데이터 준비
-                score_inserts, count_updates, pending_counts = self._prepare_inserts(
+                score_inserts, count_updates = self._prepare_inserts(
                     cursor, page_data.scores, difficulty, observation
                 )
                 
                 # INSERT 실행
                 self._score_repo.insert_scores(cursor, score_inserts)
                 self._play_count_repo.upsert_counts(cursor, count_updates)
-                self._year_boundary_repo.add_pending(cursor, pending_counts)
-                settle_pending(cursor, verdicts)
 
                 # Play Count Analyze Mode: 마지막 갱신 곡과 완료 기록
                 had_pending = False
@@ -1470,7 +1473,6 @@ class ArcaeaOnline:
                 if self.play_count_mode:
                     observed_year = utc_year(observation.at)
                     counted = {upd[0] for upd in count_updates if upd[2] == observed_year}
-                    counted.update(p.arcaea_id for p in pending_counts if p.server_count > 0)
                     for item in reversed(page_data.scores):
                         if item.get('song_id') in counted:
                             if self.count_mode.last_updated.get(difficulty) != item['song_id']:
@@ -1479,11 +1481,12 @@ class ArcaeaOnline:
                             break
                     if self._pending_completions:
                         had_pending = True
-                        completed_at_ms = int(time.time() * 1000)
-                        count_year = current_count_year(cursor, completed_at_ms)
+                        # 리셋 전에 받은 페이지로 끝났으면, 저장이 늦었어도 완료 시각은 그 해 안에 둔다.
+                        completed_at_ms = max(reset_at(observed_year), min(
+                            self.score_responses.server_now(), reset_at(observed_year + 1) - 1))
                         for pending_diff in sorted(self._pending_completions):
                             self._count_completion_repo.record(
-                                cursor, pending_diff, completed_at_ms, count_year)
+                                cursor, pending_diff, completed_at_ms, observed_year)
                 
                 # 전체 페이지 완료 시 Pin 업데이트
                 if self.all_pages_checked(difficulty):
@@ -1519,7 +1522,7 @@ class ArcaeaOnline:
                     self.log(fill_args(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "Saved %1 records."), len(score_inserts)))
                     self.notify_data_changed()
                 else:
-                    if len(count_updates) > 0 or len(pending_counts) > 0 or had_pending:
+                    if len(count_updates) > 0 or had_pending:
                         self.notify_data_changed()
 
                     self.log(QCoreApplication.translate("ArcaeaOnlineAnalyzer", "No new records."))
@@ -1704,14 +1707,59 @@ class ArcaeaOnline:
         self.notify_progress_changed()
 
         if msg:
-            self.log(msg, with_tag=False)
-            if self.session_reset_callback:
-                try:
-                    self.session_reset_callback(msg)
-                except Exception:
-                    pass
+            self._notify_session(msg)
 
         return reloaded
+
+    def _notify_session(self, msg: str) -> None:
+        """분석 로그와 앱 화면의 토스트로 알린다."""
+        self.log(msg, with_tag=False)
+        if self.session_reset_callback:
+            try:
+                self.session_reset_callback(msg)
+            except Exception:
+                pass
+
+    def _sync_session_start(self) -> None:
+        """PC 시계로 정한 세션 시작 시각을, 서버 시각을 알게 되면 한 번 옮긴다."""
+        if self._session_start_is_pc_time and self.score_responses.clock_known:
+            self._session_start_is_pc_time = False
+            if self._session_started_at is not None:
+                self._session_started_at += self.score_responses.server_now() - int(time.time() * 1000)
+
+    def _may_save(self, observation: Observation) -> bool:
+        """연간 횟수가 리셋되는 동안, 또는 리셋을 걸친 세션에서 받은 페이지면 False."""
+        self._sync_session_start()
+        if self._session_started_at is None or observation.at < self._session_started_at:
+            self._session_started_at = observation.at    # 첫 페이지는 로그인 중에 이미 받았다
+        now = self.score_responses.server_now()
+        if observation.exact and observation.at < reset_at(utc_year(now)):
+            return True     # 이전 해의 마지막 횟수. 리셋 뒤에는 다시 얻을 수 없다
+        return session_state(self._session_started_at, now) is SessionState.OK
+
+    def _reset_session_after_yearly_reset(self) -> bool:
+        """연간 리셋을 걸친 세션이면 1페이지부터 다시 읽는다. 리셋했으면 True."""
+        if self._session_started_at is None or "__AO_PAGE__" in self._console_events:
+            return False    # 이미 열린 페이지를 먼저 처리한다
+        self._sync_session_start()
+        if session_state(self._session_started_at, self.score_responses.server_now()) is not SessionState.STALE:
+            return False
+        if time.monotonic() < self._yearly_reset_retry_at:
+            return False
+
+        self.score_responses.clear()    # 다시 연 페이지의 응답은 남아야 하므로 이동 전에 비운다
+        if not self._reset_analysis_session(msg=""):
+            self._yearly_reset_retry_at = time.monotonic() + YEARLY_RESET_RETRY_SECONDS
+            return False
+
+        self._session_started_at = self.score_responses.server_now()
+        self._session_start_is_pc_time = not self.score_responses.clock_known
+        self.count_mode.reset_all()
+        self._pending_completions.clear()
+        self.notify_progress_changed()
+        self._notify_session(QCoreApplication.translate(
+            "ArcaeaOnlineAnalyzer", "Yearly play counts were reset. Reading again from page 1."))
+        return True
 
     def _find_new_stable_pin(self, cursor: sqlite3.Cursor, difficulty: int,
                               start_time: int, page_items: list):
@@ -1759,33 +1807,8 @@ class ArcaeaOnline:
             self.save_pin_id(difficulty, c_id, cursor)
             return
 
-    def _page_evidence(self, cursor: sqlite3.Cursor, items: list,
-                       window: BoundaryWindow) -> list[ChartEvidence]:
-        """페이지의 각 채보를 DB의 이전 해 값과 나란히 놓는다 (리셋 전후 판정용)."""
-        previous_year = window.year - 1
-        previous_year_start = window_of_year(previous_year).hold_end
-        charts = []
-        for item in items:
-            song_id, diff_val = item.get('song_id'), item.get('difficulty')
-            # play_count는 계정을 구분하지 않고, 작년 경계에 다른 해 값이 들어갔을 수 있다.
-            # 같은 계정의 스코어뿐이고 그 뒤에 친 스코어가 있을 때만 이전 해 값을 믿는다.
-            cursor.execute(
-                '''SELECT COUNT(*), SUM(user_id IS ?), MAX(time_played)
-                   FROM scores WHERE arcaea_id = ? AND difficulty = ?''',
-                (item.get('user_id'), song_id, diff_val)
-            )
-            total, same_user, last_played = cursor.fetchone()
-            charts.append(ChartEvidence(
-                time_played=item.get('time_played') or 0,
-                server_count=item.get('yearly_play_count'),
-                has_count_field='yearly_play_count' in item,
-                prev_count=self._play_count_repo.get_yearly_count(cursor, song_id, diff_val, previous_year) or 0,
-                comparable=bool(total) and same_user == total and (last_played or 0) >= previous_year_start,
-            ))
-        return charts
-
     def _prepare_inserts(self, cursor: sqlite3.Cursor, items: list, difficulty: int,
-                          observation: Observation) -> tuple[list, list, list[PendingCount]]:
+                          observation: Observation) -> tuple[list, list]:
         """
         INSERT할 스코어 및 플레이카운트 데이터를 준비합니다.
         
@@ -1796,14 +1819,11 @@ class ArcaeaOnline:
             observation: 이 페이지의 응답을 받은 시각
             
         Returns:
-            (score_inserts, count_updates, pending_counts) 튜플.
-            연간 리셋 무렵의 값은 count_updates 대신 pending_counts로 가고 settle_pending이 연도를 정한다.
+            (score_inserts, count_updates) 튜플
         """
         score_inserts = []
         count_updates = []
-        pending_counts = []
         current_year = utc_year(observation.at)
-        observed_window = window_at(observation.at)
 
         for item in items:
             diff_val = item.get('difficulty')
@@ -1828,34 +1848,19 @@ class ArcaeaOnline:
                 if self.play_count_mode:
                     yearly_play_count = item.get('yearly_play_count') or 0
                     if yearly_play_count > 0:
-                        if observed_window:
-                            pending_counts.append(PendingCount(
-                                ao_song_id, diff_val, observed_window.year, observation.at,
-                                observation.exact, yearly_play_count, None))
-                        else:
-                            count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
+                        count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
                 continue
 
             yearly_play_index = 0
             yearly_play_count = item.get('yearly_play_count') or 0
 
+            # 현재 연도 플레이 카운트 업데이트 (스코어 연도와 무관)
+            if yearly_play_count > 0:
+                count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
+
             score_year = utc_year(time_played)
-            window = observed_window or window_at(time_played)
-            # 경계보다 앞선 해에 친 것이 분명한 스코어는 순번을 바로 정하고, 서버 값만 보류한다.
-            index_pending = window is not None and score_year >= window.year - 1
 
-            if window is None:
-                # 현재 연도 플레이 카운트 업데이트 (스코어 연도와 무관)
-                if yearly_play_count > 0:
-                    count_updates.append((ao_song_id, diff_val, current_year, yearly_play_count, yearly_play_count))
-            elif index_pending or yearly_play_count > 0:
-                pending_counts.append(PendingCount(
-                    ao_song_id, diff_val, window.year, observation.at, observation.exact,
-                    yearly_play_count, time_played if index_pending else None))
-
-            if index_pending:
-                pass  # 순번 0으로 넣고 settle_pending이 채운다
-            elif score_year == current_year:
+            if score_year == current_year:
                 yearly_play_index = yearly_play_count
             else:
                 # 과거 스코어 → DB에서 해당 연도 카운트 조회 후 +1
@@ -1889,7 +1894,7 @@ class ArcaeaOnline:
             )
             score_inserts.append(row)
 
-        return score_inserts, count_updates, pending_counts
+        return score_inserts, count_updates
 
     def save_thumbnails(self, user_scores_data: list, difficulty: int):
         """

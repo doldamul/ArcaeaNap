@@ -254,7 +254,7 @@ def get_this_year_play_counts(cache_path: str):
     conn = sqlite3.connect(scores_db_path)
     try:
         cursor = conn.cursor()
-        current_year = current_count_year(cursor)
+        current_year = current_count_year()
 
         cursor.execute("""
             SELECT arcaea_id, difficulty, yearly_play_count

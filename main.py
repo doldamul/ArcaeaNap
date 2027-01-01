@@ -233,7 +233,8 @@ def main():
     # The app modules are imported here, not at module level, so they load while the font
     # database populates in the background (the population does not need the GIL).
     from utils.app_language import AppLanguage, default_i18n_dir
-    from utils.configuration import config
+    from utils.configuration import config, get_cache_dir
+    from services.year_boundary_repair import repair_pending_counts
     from handlers.startup_handler import StartupHandler
     from handlers.analysis_handler import AnalysisHandler
     from handlers.stats_handler import StatsHandler
@@ -311,6 +312,9 @@ def main():
         engine.rootContext().setContextProperty(key, value)
 
     perf_trace.mark("context_base_ready")
+    # Before the handlers: they read the counts this fills in.
+    repair_pending_counts(os.path.join(get_cache_dir(), "user_scores.db"))
+
     analysis_handler = AnalysisHandler(theme_handler)
     engine.rootContext().setContextProperty("analysisHandler", analysis_handler)
     perf_trace.mark("h_analysis")

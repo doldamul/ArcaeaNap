@@ -3,12 +3,10 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from services.year_boundary import Bounds
-
 
 @dataclass(frozen=True)
 class PendingCount:
-    """서버가 준 횟수 중 어느 해 값인지 아직 모르는 것"""
+    """v1.6.0이 어느 해 값인지 몰라 미뤄 둔 횟수"""
     arcaea_id: str
     difficulty: int
     boundary_year: int               # 경계 뒤의 새해
@@ -19,80 +17,12 @@ class PendingCount:
 
 
 class YearBoundaryRepository:
-    """user_scores.db의 year_boundary_* 테이블 접근 (쓸 때만 생성, 읽을 때 DDL 없음)"""
-
-    PENDING_SCHEMA = '''
-        CREATE TABLE IF NOT EXISTS year_boundary_pending (
-            arcaea_id TEXT NOT NULL,
-            difficulty INTEGER NOT NULL,
-            boundary_year INTEGER NOT NULL,
-            observed_at INTEGER NOT NULL,
-            observed_exact INTEGER NOT NULL,
-            server_count INTEGER NOT NULL,
-            score_time_played INTEGER,
-            PRIMARY KEY (arcaea_id, difficulty, boundary_year, observed_at)
-        )
-    '''
-    STATE_SCHEMA = '''
-        CREATE TABLE IF NOT EXISTS year_boundary_state (
-            boundary_year INTEGER PRIMARY KEY,
-            lower_at INTEGER,
-            upper_at INTEGER,
-            contradicted INTEGER NOT NULL DEFAULT 0,
-            repaired_by TEXT
-        )
-    '''
-
-    @staticmethod
-    def _has_table(cursor: sqlite3.Cursor, name: str) -> bool:
-        cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1", (name,))
-        return cursor.fetchone() is not None
-
-    def get_bounds(self, cursor: sqlite3.Cursor, year: int) -> Bounds:
-        if not self._has_table(cursor, 'year_boundary_state'):
-            return Bounds()
-        cursor.execute(
-            'SELECT lower_at, upper_at, contradicted FROM year_boundary_state WHERE boundary_year = ?',
-            (year,)
-        )
-        row = cursor.fetchone()
-        return Bounds(row[0], row[1], bool(row[2])) if row else Bounds()
-
-    def save_bounds(self, cursor: sqlite3.Cursor, year: int, bounds: Bounds) -> None:
-        cursor.execute(self.STATE_SCHEMA)
-        cursor.execute(
-            '''
-            INSERT INTO year_boundary_state (boundary_year, lower_at, upper_at, contradicted)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(boundary_year) DO UPDATE SET
-                lower_at = excluded.lower_at, upper_at = excluded.upper_at,
-                contradicted = excluded.contradicted
-            ''',
-            (year, bounds.lower, bounds.upper, int(bounds.contradicted))
-        )
-
-    def add_pending(self, cursor: sqlite3.Cursor, rows: list[PendingCount]) -> None:
-        if not rows:
-            return
-        cursor.execute(self.PENDING_SCHEMA)
-        # The same response saved again must not drop the score remembered the first time.
-        cursor.executemany(
-            '''
-            INSERT INTO year_boundary_pending
-                (arcaea_id, difficulty, boundary_year, observed_at, observed_exact,
-                 server_count, score_time_played)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(arcaea_id, difficulty, boundary_year, observed_at) DO UPDATE SET
-                server_count = MAX(server_count, excluded.server_count),
-                score_time_played = COALESCE(excluded.score_time_played, score_time_played)
-            ''',
-            [(r.arcaea_id, r.difficulty, r.boundary_year, r.observed_at, int(r.observed_exact),
-              r.server_count, r.score_time_played) for r in rows]
-        )
+    """v1.6.0이 user_scores.db에 만든 year_boundary_pending 테이블 접근. 새로 쓰지 않는다."""
 
     def list_pending(self, cursor: sqlite3.Cursor) -> list[PendingCount]:
         """observed_at 순"""
-        if not self._has_table(cursor, 'year_boundary_pending'):
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='year_boundary_pending'")
+        if cursor.fetchone() is None:
             return []
         cursor.execute('''
             SELECT arcaea_id, difficulty, boundary_year, observed_at, observed_exact,
