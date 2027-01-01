@@ -15,7 +15,9 @@ Item {
     property string groupingCriteriaKey: "song"
     property string aggregationScopeKey: "all_time"
     readonly property string groupingCriteriaLabel: groupingCriteriaKey === "chart" ? qsTr("Chart") : qsTr("Song")
-    readonly property string aggregationScopeLabel: aggregationScopeKey === "this_year" ? new Date().getFullYear().toString() : qsTr("All time")
+    // Year of the "this year" counts on screen. They reset at 00:00 UTC, so the PC's calendar year can differ.
+    property int countYear: statsHandler ? statsHandler.getCountYear() : new Date().getFullYear()
+    readonly property string aggregationScopeLabel: aggregationScopeKey === "this_year" ? countYear.toString() : qsTr("All time")
     
     // Cache migration state - prevents image load errors during migration
     property bool isMigrating: false
@@ -113,6 +115,7 @@ Item {
         top10PumpTimer.stop()
         _pendingTop10Items = []
         _pendingTop10Index = 0
+        countYear = statsHandler.getCountYear()
         var top10 = statsHandler.getMostPlayed()
         songModel.clear()
         for (var i = 0; i < top10.length; i++) {
@@ -154,6 +157,7 @@ Item {
         difficultyStatsData = statsHandler.getDifficultyStats()
         Qt.callLater(function() {
             if (!statsHandler) return
+            countYear = statsHandler.getCountYear()
             var top10 = statsHandler.getMostPlayed()
             songModel.clear()
             _pendingTop10Items = top10 || []

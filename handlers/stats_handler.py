@@ -9,6 +9,7 @@ from utils.configuration import config, get_cache_dir
 from models.constants import DIFFICULTY_ORDER, DIFFICULTY_NAMES
 from services.score_query_service import play_stats_total, play_stats_difficulty, get_top_10_most_played
 from services.thumbnail_service import ThumbnailService
+from services.year_boundary import current_count_year
 
 
 class StatsHandler(QObject):
@@ -57,6 +58,11 @@ class StatsHandler(QObject):
             most_played_scope=config['profile']['most_played_scope'],
             song_title_language=config['general']['song_title_language'],
         )
+
+    @pyqtSlot(result=int)
+    def getCountYear(self) -> int:
+        """The year of the "this year" counts (UTC), for the Home label."""
+        return current_count_year()
 
     @pyqtSlot(str, result=str)
     def getThumbnailPath(self, arcaea_id: str) -> str:
